@@ -28,23 +28,26 @@ import logging
 
 from . import embedding as emb
 from .db import _connect
+from .graph_health import staleness_of
 from .recall import get_vector_matrix
 
 logger = logging.getLogger(__name__)
 
 
 async def _load_meta(names: list[str]) -> dict[str, dict]:
-    """按名字取命中行的元信息（type/importance/pinned）。
+    """按名字取命中行的元信息（type/importance/pinned 与过时判定所需时间列）。
 
     这三项不进向量缓存：importance 与 pinned 的写入路径不更新 updated_at，
     缓存化的时间戳校验发现不了它们的变化，缓进来就会用过期的重要度排序。
+    时间列同理会滞后，所以与元信息一起现查。
     """
     if not names:
         return {}
     db = await _connect()
     placeholders = ",".join("?" for _ in names)
     cur = await db.execute(
-        f"SELECT name, type, importance, pinned FROM entities "
+        f"SELECT name, type, importance, pinned, stale_check, "
+        f"verified_until, updated_at, created_at FROM entities "
         f"WHERE deprecated_at IS NULL AND name IN ({placeholders})",
         tuple(names),
     )
@@ -121,6 +124,9 @@ async def semantic_search(
             "pinned": bool(row["pinned"]),
             "cosine": round(sim, 4),
         }
+        stale = staleness_of(row)
+        if stale is not None:
+            entry["stale"] = stale
         if with_diagnostics:
             entry["arms"] = {"vector": {"rank": rank, "cosine": round(sim, 4)}}
         results.append(entry)

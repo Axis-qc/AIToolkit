@@ -249,6 +249,7 @@ async def save(
         await graph.upsert_entity(
             name, ntype, content=content, relations=rels, props=props,
             is_root=effective_root, summary=summary, keywords=keywords,
+            stale_check=node.get("stale_check"),
         )
         if effective_root:
             await graph.set_root(name, True)
@@ -451,8 +452,21 @@ async def update(target_type: str, target: str, updates: dict) -> str:
         await graph.set_root(target, bool(is_root))
         return f"已更新实体「{target}」根节点状态为 {bool(is_root)}"
 
+    elif target_type == "entity_stale_check":
+        stale_check = updates.get("stale_check")
+        if stale_check is None:
+            return "错误：更新 entity_stale_check 需要提供 stale_check 字段"
+        ok = await graph.update_entity(target, new_type=None, new_props=None)
+        if not ok:
+            return f"未找到实体「{target}」"
+        await graph.set_stale_check(target, bool(stale_check))
+        return f"已更新实体「{target}」是否参与过时检查为 {bool(stale_check)}"
+
     else:
-        return f"未知的更新目标类型: {target_type}，支持: fact / entity / entity_importance / entity_pinned / entity_root"
+        return (
+            f"未知的更新目标类型: {target_type}，支持: fact / entity / entity_importance / "
+            f"entity_pinned / entity_root / entity_stale_check"
+        )
 
 
 async def merge(source: str, target: str, preview: bool = False) -> str:

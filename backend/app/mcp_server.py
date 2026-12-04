@@ -190,6 +190,13 @@ class GraphNode(BaseModel):
     relations: list[dict] = Field(default_factory=list, description="关系声明，如 [{name:目标实体,rel:了解}]")
     properties: dict = Field(default_factory=dict, description="附加属性")
     is_root: bool | None = Field(default=None, description="是否设为根节点")
+    stale_check: bool | None = Field(
+        default=None,
+        description=(
+            "是否参与过时检查，默认 true。置 false 的实体永远不会被标注为过时，"
+            "适合身份、设定、长期不变的条目。不传则保持库里原值。"
+        ),
+    )
 
 
 class GraphFact(BaseModel):
@@ -205,7 +212,12 @@ class GraphFact(BaseModel):
 
 @mcp.tool(
     name="get_entity",
-    description="精准匹配读取单个实体的完整字段（name/type/content/summary/keywords/relations/properties/importance/pinned/is_root/created_at/updated_at/deprecated_at）。未找到返回 null。"
+    description=(
+        "精准匹配读取单个实体的完整字段（name/type/content/summary/keywords/relations/"
+        "properties/importance/pinned/is_root/stale_check/created_at/updated_at/deprecated_at/"
+        "stale）。stale 只在实体参与过时检查且已超过阈值时出现，未超阈值不带该键。"
+        "未找到返回 null。"
+    )
 )
 async def get_entity(
     name: str = Field(description="实体名称（精准匹配）"),
@@ -227,6 +239,8 @@ async def get_entity(
         "min_cosine 默认 0.0 表示不过滤；阈值档位随模型变过，换模型后需重新标定，"
         "不要沿用 bge 时代的 0.45/0.52/0.60。"
         "模型不可用时返回带 model_available=false 的错误项，不返回空数组。"
+        "每条命中若参与过时检查且超过阈值，会额外带 stale 字段"
+        "（level/age_days/reference_field/reference_value）；未超阈值不带该键。"
     )
 )
 async def semantic_search(
@@ -356,6 +370,8 @@ async def delete_from_graph(
         "target_type='entity_importance' 时 target 填实体名称，updates 需含 importance(1-10)；"
         "target_type='entity_pinned' 时 target 填实体名称，updates 需含 pinned(true/false)；"
         "target_type='entity_root' 时 target 填实体名称，updates 需含 is_root(true/false)。"
+        "target_type='entity_stale_check' 时 target 填实体名称，updates 需含 "
+        "stale_check(true/false)，false 表示该实体不参与过时检查。"
     )
 )
 async def update_memory(

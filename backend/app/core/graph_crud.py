@@ -19,12 +19,12 @@ from .recall import invalidate_vectors
 
 _HISTORY_COLS = (
     "type, content, summary, keywords, relations, properties, importance, pinned, is_root, "
-    "stale_marked_at, verified_until, created_at, updated_at"
+    "stale_check, stale_marked_at, verified_until, created_at, updated_at"
 )
 
 _HISTORY_TEXT_FIELDS = (
     "type", "content", "summary", "keywords", "relations", "properties", "importance", "pinned",
-    "is_root", "stale_marked_at", "verified_until", "created_at", "updated_at",
+    "is_root", "stale_check", "stale_marked_at", "verified_until", "created_at", "updated_at",
 )
 
 
@@ -366,6 +366,7 @@ async def upsert_entity(
     is_root: bool = False,
     summary: str | None = None,
     keywords: list | None = None,
+    stale_check: bool | None = None,
 ):
     """创建或更新实体。支持 content/relations 新字段，自动维护关系索引。
 
@@ -380,7 +381,7 @@ async def upsert_entity(
 
     # 检查是否存在——决定 created_at
     cur = await db.execute(
-        "SELECT type, content, summary, keywords, relations, properties, is_root "
+        "SELECT type, content, summary, keywords, relations, properties, is_root, stale_check "
         "FROM entities WHERE name=?", (name,)
     )
     row = await cur.fetchone()
@@ -409,26 +410,31 @@ async def upsert_entity(
             and _same_json(relations_json, row["relations"], [])
             and _same_json(props_json, row["properties"], {})
             and int(is_root) == int(row["is_root"] or 0)
+            and (stale_check is None or int(stale_check) == int(row["stale_check"]))
         ):
             # 覆盖写入会丢掉旧正文，先存快照再改
             await _snapshot_entity(db, name, "upsert", "写入覆盖")
+        effective_stale_check = (
+            int(stale_check) if stale_check is not None else int(row["stale_check"])
+        )
         await db.execute(
             "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
-            "relations=?, properties=?, is_root=?, updated_at=? WHERE name=?",
+            "relations=?, properties=?, is_root=?, stale_check=?, updated_at=? WHERE name=?",
             (etype, content, new_summary, keywords_json, relations_json,
-             props_json, int(is_root), now, name),
+             props_json, int(is_root), effective_stale_check, now, name),
         )
     else:
         keywords_json = json.dumps(keywords or [], ensure_ascii=False)
         # 新建实体没给 summary 就取正文首段：不让新记忆以空摘要落库，
         # 否则它会以旧口径（正文前 400 字）参与编码，与同批实体口径不一致。
         new_summary = summary if summary is not None else first_paragraph(content)
+        effective_stale_check = 1 if stale_check is None else int(stale_check)
         await db.execute(
             "INSERT INTO entities (name, type, content, summary, keywords, relations, "
-            "properties, is_root, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "properties, is_root, stale_check, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, etype, content, new_summary, keywords_json, relations_json,
-             props_json, int(is_root), now, now),
+             props_json, int(is_root), effective_stale_check, now, now),
         )
     await db.commit()
 
@@ -670,7 +676,10 @@ async def list_entities_by_type(entity_type: str, limit: int = 50) -> list[dict]
 
 def _row_to_detail(row) -> dict:
     """实体行 → 完整字典（含 content 与时间戳）。"""
-    return {
+    from .graph_health import staleness_of
+
+    stale = staleness_of(dict(row))
+    detail = {
         "name": row["name"],
         "type": row["type"],
         "content": row["content"] or "",
@@ -681,17 +690,22 @@ def _row_to_detail(row) -> dict:
         "importance": row["importance"],
         "pinned": bool(row["pinned"]),
         "is_root": bool(row["is_root"]),
+        "stale_check": bool(row["stale_check"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "deprecated_at": row["deprecated_at"],
         "stale_marked_at": row["stale_marked_at"],
         "verified_until": row["verified_until"],
     }
+    if stale is not None:
+        detail["stale"] = stale
+    return detail
 
 
 _DETAIL_COLS = (
     "name, type, content, summary, keywords, relations, properties, importance, "
-    "pinned, is_root, created_at, updated_at, deprecated_at, stale_marked_at, verified_until"
+    "pinned, is_root, stale_check, created_at, updated_at, deprecated_at, "
+    "stale_marked_at, verified_until"
 )
 
 
@@ -740,7 +754,7 @@ async def list_entities_paged(
     total = (await cur.fetchone())["c"]
 
     cols = _DETAIL_COLS if include_content else (
-        "name, type, importance, pinned, is_root, created_at, updated_at, "
+        "name, type, importance, pinned, is_root, stale_check, created_at, updated_at, "
         "deprecated_at, stale_marked_at, verified_until"
     )
     cur = await db.execute(
@@ -756,12 +770,18 @@ async def list_entities_paged(
             "importance": row["importance"],
             "pinned": bool(row["pinned"]),
             "is_root": bool(row["is_root"]),
+            "stale_check": bool(row["stale_check"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "deprecated_at": row["deprecated_at"],
             "stale_marked_at": row["stale_marked_at"],
             "verified_until": row["verified_until"],
         }
+        from .graph_health import staleness_of
+
+        stale = staleness_of(dict(row))
+        if stale is not None:
+            item["stale"] = stale
         if include_content:
             item["content"] = row["content"] or ""
             item["summary"] = row["summary"] or ""
@@ -1099,6 +1119,16 @@ async def set_pinned(entity_name: str, pinned: bool):
     await db.execute(
         "UPDATE entities SET pinned = ?, importance = CASE WHEN ? THEN 10 ELSE importance END WHERE name = ?",
         (val, val, entity_name),
+    )
+    await db.commit()
+
+
+async def set_stale_check(entity_name: str, stale_check: bool):
+    """实体是否参与过时检查。0 = 永远不带 stale 档位。"""
+    db = await _connect()
+    await db.execute(
+        "UPDATE entities SET stale_check = ? WHERE name = ?",
+        (1 if stale_check else 0, entity_name),
     )
     await db.commit()
 

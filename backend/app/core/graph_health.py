@@ -165,6 +165,45 @@ async def find_duplicate_candidates(limit: int | None = None) -> dict:
 # ── 过时台账 ───────────────────────────────────────────
 
 
+def staleness_of(row, now: datetime | None = None) -> dict | None:
+    """单条实体的过时档位。未超阈值返回 None。
+
+    判定口径与体检查询完全一致：verified_until 优先，其次 updated_at，
+    再退 created_at。stale_check=0 的实体不参与，直接返回 None。
+
+    row 需含 stale_check / verified_until / updated_at / created_at 四列。
+    检索与读取接口按条调用，所以这里只做算术，不查库。
+    """
+    if not row.get("stale_check", 1):
+        return None
+    now = now or datetime.now()
+    reference, source_field = None, None
+    verified_dt = parse_ts(row.get("verified_until"))
+    updated_dt = parse_ts(row.get("updated_at"))
+    created_dt = parse_ts(row.get("created_at"))
+    if verified_dt is not None:
+        reference, source_field = verified_dt, "verified_until"
+    elif updated_dt is not None:
+        reference, source_field = updated_dt, "updated_at"
+    elif created_dt is not None:
+        reference, source_field = created_dt, "created_at"
+    if reference is None:
+        return None
+    age_days = (now - reference).days
+    if age_days > settings.stale_days_alert:
+        level = "alert"
+    elif age_days > settings.stale_days_warn:
+        level = "warn"
+    else:
+        return None
+    return {
+        "level": level,
+        "age_days": age_days,
+        "reference_field": source_field,
+        "reference_value": row.get(source_field),
+    }
+
+
 async def find_stale_entries() -> dict:
     """过时台账：按 90/180 两档分组，并单独列出时间戳缺失与格式非法的实体。
 

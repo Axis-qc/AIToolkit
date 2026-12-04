@@ -113,6 +113,7 @@ async def init_db():
             importance INTEGER NOT NULL DEFAULT 1,
             pinned INTEGER NOT NULL DEFAULT 0,
             is_root INTEGER NOT NULL DEFAULT 0,
+            stale_check INTEGER NOT NULL DEFAULT 1,
             created_at TEXT DEFAULT NULL,
             updated_at TEXT DEFAULT NULL,
             deprecated_at TEXT DEFAULT NULL,
@@ -225,6 +226,11 @@ async def init_db():
         pass
     try:
         await db.execute("ALTER TABLE entities ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0")
+    except Exception:
+        pass
+    # ── 实体级是否参与过时检查（0 = 永远不带 stale 档位）──
+    try:
+        await db.execute("ALTER TABLE entities ADD COLUMN stale_check INTEGER NOT NULL DEFAULT 1")
     except Exception:
         pass
     # ── 过时标注结构化（替代正文里写标注再文本匹配）──

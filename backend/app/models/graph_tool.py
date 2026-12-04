@@ -11,6 +11,7 @@ class GraphNode(BaseModel):
     relations: list[dict] = Field(default_factory=list)
     properties: dict[str, Any] = Field(default_factory=dict)
     is_root: bool | None = Field(default=None, description="是否设为根节点")
+    stale_check: bool | None = Field(default=None, description="是否参与过时检查，默认 true")
 
 
 class GraphFact(BaseModel):
