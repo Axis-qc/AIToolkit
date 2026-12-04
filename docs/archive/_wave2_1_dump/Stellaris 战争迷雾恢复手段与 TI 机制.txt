@@ -1,0 +1,26 @@
+NAME: Stellaris 战争迷雾恢复手段与 TI 机制
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 3118
+
+【通用】Stellaris 战争迷雾（terra incognita, TI）的探明状态能否恢复，2026-09-22 基于游戏自导出的权威清单（%USERPROFILE%\Documents\Paradox Interactive\Stellaris\logs\script_documentation\effects.log 与 triggers.log，均由游戏本体导出，比 wiki 更可靠）+ 原版文件核查。
+
+【结论：原版没有独立的「重新盖上迷雾」效果】effects.log 全量扫描确认不存在 clear_visited、unvisit、unexplore、set_explored、clear_explored、set_unexplored、add_terra_incognita、clear_fow、fog_of_war 这类效果，triggers.log 里也没有 is_visited / is_explored 这类查询星系探明状态的触发器。
+
+【唯一文件证实的反向机制】move_system 的 reset_terra_incognita 子参数：move_system = { target=... min_jumps/max_jumps/min_distance/max_distance hyperlane=yes/no reset_terra_incognita=yes }，作用域 galactic_object（effects.log:3563-3565）。原版唯一调用点在 events\origin_events_shadows_shroud.txt:122-130（Shadows of the Shroud 起源重定位星系），同文件:115 注释写明 System must be moved AFTER spawning Exiled systems, so resetting TI works correctly。即只能靠重定位星系顺带重置 TI，不是按国家粒度、也不能原地重置。reset_terra_incognita 是否按国家生效原文未说明，待实机验证。
+
+【待验证的反向写法】set_surveyed（effects.log:516-518）文档原文写 Sets the colony carrier/astral rift or system as un/surveyed by target country，语法 set_surveyed = { surveyed = yes surveyor = <target> }，作用域 planet ship galactic_object astral_rift。文档的 un/surveyed 措辞暗示 surveyed = no 合法，但原版全文搜 surveyed = no 只命中 country_types 里的 intel_effects_surveyed = no（与探明无关），无实际用例。是否真能把星系退回未调查状态需实机测试。
+
+【正向效果（让迷雾消失，mod 可直接用）】set_visited = <星系>，作用域 country，effects.log:520-522 描述为 Sets the target system as visited (i.e. low system intel on the map)；set_surveyed = { surveyed = yes surveyor = <国家> }，作用域星系；clear_uncharted_space = <target>，作用域 country，清掉目标星系半径内的未图表空间（effects.log:1200-1202），原版仅在 anomaly_events_3.txt:706 被注释掉用过。
+
+【TI 相关 define（common\defines\00_defines.txt）】第283行 TI_TEXTURE_GROW_AMOUNT = 1；第333行 HIDE_HYPERLANES_OUTSIDE_TERRA_INCOGNITA = yes；第727行 FLEET_MIN_TI_CLEAR_RADIUS = 10（清迷雾最小半径，取它与传感器范围的较大值）；第728行 TI_TEXTURE_SIZE = 256（TI 纹理尺寸，注释警告高分辨率会卡顿并增大内存与存档体积，证实 TI 进存档）；第729行 TI_CORE_SCALE = 0.9。另有第576行 LIMITED_EXPLORATION = 1、第1844行 CAN_TRAVEL_BETWEEN_UNEXPLORED_SYSTEMS = no。没有名为 FOW 或 EXPLOR 的迷雾开关常量。渲染侧另有 gfx\FX\terra_incognita.fxh 的 GALAXY_SIZE=2000、TI_BLEND_START=0.65、TI_BLEND_STOP=0.75、TI_GRAY_BRIGHTNESS=0.15。
+
+【迷雾开关的 mod 入口】common\map_modes\00_map_modes.txt 的 enable_terra_incognita（每个地图模式一个，控制该模式下是否渲染 TI；原版在 9 处出现），这是唯一能整体开关迷雾显示的数据接口。
+
+【传感器 ≠ 探明状态】civics 里的 planet_sensor_range_add / ship_sensor_range_add（如 common\governments\civics\00_civics.txt:2968）只扩大侦测范围，不改变 TI 探明标志。common\game_rules\00_rules.txt 里有 has_full_sensor_range（:1408，靠 spy_orb_4/spy_orb_restored 巨构）与 system_blocks_sensors（:1736，星云/风暴/L星团/封印星系阻挡传感器），前者是「全银河视野」的规则钩子，但也不等同于重置已探明状态。
+
+【情报系统旁支】common\intel_levels\00_intel_levels.txt 定义 level_0..level_10（每级一个 intel 数值区间，如 level_0 = { intel = { 0 9 } }、level_10 = { intel = { 99 100 } }），对应星系情报等级；add_intel / add_intel_report / clear_intel_report（effects.log:2313/3631/3639）作用于国家间情报，不重置星系探明迷雾。
+
+【控制台】官方 wiki 控制台命令表（stellaris.paradoxwikis.com/Console_commands）里没有恢复迷雾的命令；intel 命令只给全银河视野（正向），survey 只全调查（正向）。控制台命令硬编码在引擎里，不以文本存在 mod 目录中。
+
+【实操可行路径】目前只有三条：用 move_system + reset_terra_incognita=yes 重定位目标星系；赌 set_surveyed = { surveyed = no } 未文档化的反向写法（待测）；读比探索前更早的存档。mod 里想批量重盖迷雾只能对目标星系逐个 move_system。

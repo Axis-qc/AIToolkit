@@ -1,0 +1,14 @@
+NAME: DSH 0.1.5 插件适配 API 断点
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1468
+
+【DSH】本地插件（_plugins/dsh-memory-search、dsh-token-dashboard）适配 DSH 0.1.5 的 API 断点与本仓库修复路径。
+
+1) Settings API 断点（0.1.1→0.1.5）：`installSettingsSection` 与 `settingsNamespace` 已从 `@deepseek-ai/dsh-settings` 移除。改为：在 apply() 内 `ctx.inject(["settings"], (s) => s.settings.installSection(ctx, NS, Config, config, {setSource, onChange}))`；命名空间 NS 现为纯小写连字符字符串（如 "memory-search"），不再用 settingsNamespace() 包装。setSource 接收 `() => scope.get()`，onChange 实时生效。client.js 已硬编码 "memory-search" 不受影响。
+
+2) Session API 断点：`decodeStorageRecord` 已从 `@deepseek-ai/dsh-session` 彻底移除（非改名）。0.1.5 会话日志为事件溯源 JSONL：首行=会话头 {type:"session",version,id,createdAt,cwd?,agentPreset?,...}，其后每行=一条 SessionEvent（如 assistant/message，其 data.usage={inputTokens,outputTokens,cacheReadTokens,cacheWriteTokens}、data.turn/step、data.message.source.provider/model）。修复：保留插件自带的 scanZstdFrames+zstdDecompressSync 解压后，逐行 JSON.parse，type==="session" 的行作头、其余作事件直接喂给 foldEvent。foldEvent 对 data.usage/turn/step/message.source 的字段读取在 0.1.5 不变，无需改。
+
+3) 依赖解析机制：插件经 dsh 加载时，@deepseek-ai/* 与 @modelcontextprotocol/sdk 均从 dsh 0.1.5 运行时解析；若插件自身 node_modules/@deepseek-ai 里残留旧版（如 0.1.1-rc.2）会覆盖运行时版本导致不兼容。修复必须删除这些 stale 嵌套副本（源码 _plugins/<p>/node_modules/@deepseek-ai 与 部署 profile/node_modules/<p>/node_modules/@deepseek-ai 都要删）。部署用 _plugins/<p>/install.mjs（cpSync 单向复制 package.json/index.js/client.js/README 到 profile）。
+
+4) 沙箱约束：npm 不可用（bash 脚本缺环境）；用 node.exe + fs.cpSync/rmSync 做复制与删除。Glob 默认排除 node_modules 与隐藏目录（.dsh），需用 Read 直接绝对路径探测。

@@ -1,0 +1,19 @@
+NAME: DSH 系统提示词开头英文来源与中文化落点
+TYPE: 技术知识点
+IMPORTANCE: 5
+LEN: 2037
+
+【DSH】系统提示词开头英文的来源与中文化落点（0.1.5-rc.2 实测）。开头按 order 升序：harness:identity（-1000）、deployment:persona-prefix（0）、context:file-reference（900），之后是 runtime context 单独注入，最后 deployment:persona-suffix（10200）。
+
+各段文本的确切来源：
+- identity 硬编码在 @deepseek-ai/dsh-system-prompt/lib/index.js:216，文本 You are an AI agent powered by DeepSeek Harness.，配置项 includeHarnessIdentity 只能整体开关、不能改文字。
+- persona prefix 来自 agent preset，不在全局配置里。<dshHome>/profiles/web 当前用 settings.yaml 的 agent-presets.default: standard，对应 @deepseek-ai/dsh-agent-presets/presets/standard/agent.cordis.yml:24-29，prefix 为 You are a coding agent powered by the {{model}} model.，suffix 为 Your working directory is {{cwd}}.。preset 的 persona 是 agent 作用域，会遮蔽全局 personaPrefix，所以只改 cordis.patch.yml 的 personaPrefix 对 standard 会话无效。
+- file-reference 段文本常量 FILE_REFERENCE_PROMPT 在 @deepseek-ai/dsh-file-reference/lib/index.js:54，由 @deepseek-ai/dsh-file-reference-local/lib/index.js:342 以 section 名 context:file-reference 注册。
+- runtime context 表头 Current runtime context. This snapshot supersedes earlier runtime-context snapshots. 硬编码在 @deepseek-ai/dsh-system-prompt/lib/index.js:133 的 joinContextSections，走 user 角色快照（dsh-agent-loop/lib/index.js:336 project()），不经过 system-prompt/assemble 的 sections，只能在 agent/pre-step 水位线替换 decision.messages。
+- 正文两段：file policy 在 @deepseek-ai/dsh-sandbox-policy/lib/index.js:72-76 renderPolicyContext（read-only/workspace-write/danger-full-access 三态各一句）；approval policy 在 @deepseek-ai/dsh-user-approval/lib/index.js:39-41（NEVER_SENTENCE / ASK_SENTENCE）。
+
+可行的不改包内文件的路线：写自写插件，在 ctx.on("system-prompt/assemble") 水位线（先例：dsh-agent/lib/index.js:134、dsh-session-reference/lib/index.js:456）按 section 名替换 sections 文本，再在 ctx.on("agent/pre-step") 替换 runtime context 快照消息文本。删掉加载行即完全回退。
+
+生效范围：persona 在 agent 发布前安装一次、运行期不重读，改 preset 只对新会话生效；改 cordis.patch.yml 需重启 dsh。系统提示词前缀一变会失效一次 KV 缓存前缀复用。
+
+已确认 <dshHome>/profiles/node_modules/@deepseek-ai/<pkg> 是指向 G:\ai\deepseek\versions\<版本>\node_modules\@deepseek-ai\<pkg> 的 Junction，两份哈希一致，只需改版本目录那一份。G:\ai\deepseek 不是 git 仓库，改包内文件无回退点，必须先备份。

@@ -1,0 +1,6 @@
+NAME: Stellaris mod 冲突检查工具（C:\StellarisMod\modtest）
+TYPE: 文件
+IMPORTANCE: 2
+LEN: 286
+
+【DSH】【本机】Stellaris mod 覆盖检查器（C:\StellarisMod\modtest，唯一来源）总览，拆分见：Stellaris mod 冲突检查工具 modtest 位置；Stellaris modtest 目录结构；Stellaris modtest MERGE 语义修复 v2.3；Stellaris on_actions 属 MERGE 的三份依据；Stellaris modtest 测试与变异验证；Stellaris modtest 已知基线漂移；Stellaris modtest 已知坑清单；Stellaris modtest 遗留项。

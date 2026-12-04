@@ -1,0 +1,26 @@
+NAME: Stellaris 黑洞自定义着色器实现
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 2195
+
+【通用】Stellaris 黑洞真引力透镜着色器实现（2026-09-11，游戏 Pegasus v4.4.6；落在 Special Effects Beautification mod）：
+
+[交付物] ① gfx/FX/pdxmesh.shader（vanilla 4546 行 → 4649 行，**vanilla 行改动数 0**，只在 L806/L830 插入两个 MainCode、文件末尾追加 4 个 Effect，无 BOM+LF）② gfx/models/planets/black_hole_new.gfx（52→42 行：pSphereShape2→ZZBlackHoleHorizon，grav_lens→ZZBlackHoleLens，删掉 grav_animation 的 pdxmesh）③ gfx/models/planets/black_hole_new.asset（76→56 行：删掉 grav_animation 的 attach 行与 entity 块，剩 2 个 attach / 3 个 entity）。
+
+[Effect 清单] ZZBlackHoleHorizon（+HorizonShadow，Defines ADD_COLOR）、ZZBlackHoleLens（+LensShadow）。注意：**每个 Effect 必须配一个同名+Shadow 的变体**，否则 error.log 报 `pdxassetutil.cpp:651 Failed to create material with shader <名>Shadow`。
+
+[Horizon 球体 shader（像素）] 思路：球面剪影正好在 vDot 过零处，所以光子环**自对齐、不需标定**。`vEyeDir = normalize(In.vPos.xyz - vCamPos.xyz)`；`vDot = dot(-vEyeDir, In.vNormal)`；`edge = saturate(vDot)`；`ring = 1 - smoothstep(0, PHOTON_WIDTH, edge)`；颜色 lerp(冷蓝 #99C7FF, 白, 0.35)*ring*PHOTON_GAIN，视界其余部分纯黑。
+
+[Lens 广告牌 shader（像素）] 关键技巧（都是实读原版代码得到的）：
+- **半径用 `In.vSphere.xy`，不要用 UV**。因为 `VertexPdxMeshBillboard`（pdxmesh.shader:226）把 vSphere 设为屏幕对齐的 quad 局部坐标（`vCamRightDir*x + vCamUpDir*y - vCamLookAtDir*z`，然后 y*=-1），所以 `length(In.vSphere.xy)` 就是屏幕径向半径，与 mesh 的 UV 布局无关。
+- 视线：`viewDir = normalize(In.vPos.xyz - vCamPos.xyz)`（vPos 是世界坐标，因为 VS 里 `Out.vPos = mul(WorldMatrix, vPosition)`）。
+- 屏幕径向方向：`radial = normalize(vCamRightDir*q.x - vCamUpDir*q.y)`。
+- 偏折：`defl = DEFLECT_K / max(rn, DEFLECT_MIN)`，`bent = normalize(viewDir + radial*defl)`，`star = texCUBElod(EnvironmentMap, float4(bent,0))`。
+- 爱因斯坦环：`einstein = exp(-pow((rn-EINSTEIN_RN)/EINSTEIN_WN, 2))`，颜色上叠背景增亮 + 自身发光。
+- 用 **BlendStateAlphaBlend 替换**背景（不是加色叠加），alpha 从 CLIP_RN 升到 FADEIN_RN，外侧 FADE_OUT 淡出以隐藏四边形边界；并在内侧 `clip(r - CLIP_RN)` 让黑球自己负责那区域。
+- `BlendStateAlphaBlend` 定义已实读（pdxmesh.shader:1660）：SourceBlend=SRC_ALPHA / DestBlend=INV_SRC_ALPHA → **颜色不要预乘 alpha**。
+- 面板细节：Effect 用 `VertexShader = "VertexPdxMeshBillboard"` + `RasterizerStateNoCulling` + `DepthStencilNoZWrite`。
+
+[待标定参数] `SHADOW_RN = 0.45`（黑洞阴影在 quad 局部坐标中的半径，目前是估值，需看画面调）。全部可调参数写在 main() 顶部作为 `const float`，配合控制台 `reloadfx` 热重载迭代，不需重启。
+
+[已知限制] 只能弯折**背景星野**（EnvironmentMap 立方图）；星系里的飞船/行星不在 cubemap 内，不会被一起弯折。

@@ -1,0 +1,22 @@
+NAME: Special Effects Beautification 弹丸实体弹改造（2026-09-20）
+TYPE: 项目进展
+IMPORTANCE: 2
+LEN: 2312
+
+【通用】Special Effects Beautification mod 的弹丸实体弹改造，2026-09-20 完成，待实机验收。目标是彻底弃用 EX_auto_cannon_diffuse.dds 旧贴图弹。
+
+第一批（gfx/projectiles/mutations.txt，13 条，引用 EX_auto_cannon_diffuse.dds）：thorn_cannon_s/m/l 用 thorn_cannon_s/m/l_entity（灰）；ripper_thorn_cannon_s/m/l 用 ripper_thorn_cannon_s/m/l_entity（翠绿）；acidstorm_thorn_cannon_s/m/l 用 acidstorm_thorn_cannon_s/m/l_entity（酸蓝）；barb_battery_1 复用 thorn_cannon_m_entity；barb_battery_2 复用 ripper_thorn_cannon_m_entity；barb_battery_3 用 barb_battery_3_entity（亮红）；barb_battery_4 用 barb_battery_4_entity（淡蓝）。
+
+第二批（gfx/projectiles/ballistics.txt，9 条，同样引用 EX_auto_cannon_diffuse.dds）：auto_cannons_s/m/l 用 thorn_cannon_s/m/l_entity；ripper_auto_cannons_s/m/l 用 ripper_thorn_cannon_s/m/l_entity；stormfire_auto_cannons_s/m/l 用 acidstorm_thorn_cannon_s/m/l_entity。复用粒子是因为颜色逐位相同（0.6→153、0.6/1.0/0.6→153/255/153、0.2/0.5/1.0→51/128/255），零新增资源。
+
+两批全部 speed = 200.0 / max_duration = 3，与点防御一致。改动方式：projectile_gfx_beam → projectile_gfx_ballistic，删掉 width、texture_scroll_speed、texture_tiling、stretch_to_fit、texture、hit {}、miss {}，加上 entity、speed、max_duration，color 统一 { 1.0 1.0 1.0 1.0 }；hit_entity / shield_hit_entity / muzzle_flash_entity / shield_impact 原样保留。
+
+新增资源（仅第一批建过）：gfx/particles/combat/EX_weapon_effect.asset 追加 5 个 particle（thorn_cannon_effect 灰 153/153/153、ripper_thorn_cannon_effect 翠绿 153/255/153、acidstorm_thorn_cannon_effect 酸蓝 51/128/255、barb_battery_3_effect 亮红 255/153/153、barb_battery_4_effect 淡蓝 153/153/255）；gfx/particles/EX_weapon.gfx 注册同名 5 个 pdxparticle（scale = 3.0）；gfx/models/combat_items/EX_weapon_entity.asset 追加 11 个 entity（thorn/ripper/acidstorm 各 s/m/l，scale 0.8/1.0/1.3，加 barb_battery_3_entity 与 barb_battery_4_entity，scale 1）。
+
+当前状态：EX_auto_cannon_diffuse.dds 在 mod 内已 0 引用，两个 projectiles 文件里已无任何 projectile_gfx_beam 与 texture 行。贴图文件本身按用户要求保留未删。ballistics.txt:476 的 @AUTOCANNON 宏现在无人引用（用户选择保留）。
+
+用户明确不动的：所有开火、命中、命中护盾效果；EX_weapon_entity.asset 里已成孤儿的 stormfire_auto_cannons_l_entity 及其无定义的 stormfire_auto_cannons_effect 粒子引用（即 EX_weapon.gfx:5 那条遗留 ERROR，本来就渲染不出东西）。
+
+注意：mutations.txt 里仍有用其他 EX 贴图的 beam 弹未改——EX_disruptor_diffuse.dds（bio_disruptor 1/2/3 族）、EX_energy_lance_diffuse.dds（particle_beam）、EX_laser_diffuse2.dds（red/blue/white_spitter_gun、gastric_fountain_s/m/l）、arc_emitter_diffuse.dds（lightning_breath）。
+
+scale 0.8/1.0/1.3 与 5 组粒子色值都是估值，实机观感不对就直接调这些数。

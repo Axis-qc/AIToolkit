@@ -1,0 +1,26 @@
+NAME: Blender io_pdx_mesh 动画（.anim）制作工作流
+TYPE: 技术知识点
+IMPORTANCE: 7
+LEN: 2360
+
+【WorkBuddy】【通用】用 Blender 制作/修改 Stellaris .anim（pdxasset 二进制）动画的完整工作流，2026-09-13 实测于 stellarite 吐息三段动画。
+
+【前提】Blender 5.2.1 LTS + 插件 bl_ext.user_default.io_pdx_mesh（v0.91，路径 %APPDATA%\Blender Foundation\Blender\5.2\extensions\user_default\io_pdx_mesh）。通过 blenderMCP（addon TCP 127.0.0.1:9876）调 execute_blender_code 执行 bpy 代码。
+
+【导入】bpy.ops.io_pdx_mesh.import_anim(filepath, int_start)。关键行为：不新建 action，而是把动画数据写入 rig 的【当前活动 action】（会先 transforms_clear 清空 pose 再逐帧 keyframe_insert）；要求场景存在骨骼名匹配的唯一 armature；导入会同时设置 scene.render.fps 与 frame_start/end。
+
+【导入的坑（2026-09-13 实测）】切活动 action 时若只赋 action 而不先解绑，数据可能落到【上一个 action】，造成该 action 时间轴叠加、range 被撑长（实例：给 19 帧的 end 新建 action 后导入，该 action 的 range 却是 1..120）。可靠写法：先 arm.animation_data.action = None，再 act.slots.new(id_type='OBJECT', name=<rig名>)，再赋 animation_data.action 与 action_slot，最后才 import_anim。
+
+【数据量标尺】导入后 action 的 keys ≈ 320 × 帧数（33 骨骼 × loc/quat/scale 通道，每帧一 key），可用于快速判断导入是否发生叠加（如 90 帧应为 28810 而非 14410）。
+
+【导出】bpy.ops.io_pdx_mesh.export_anim(filepath, int_start, int_end, chk_uniform_scale, chk_debug, chk_plain_txt)。chk_uniform_scale=False 允许非均匀 scale（体积约为 True 的 1.24 倍）；与基准文件保持一致即可。
+
+【导出真值（读源码 blender_import_export.py:1601-1731 核实）】1) 写进 .anim 的 fps 字段 = bpy.context.scene.render.fps——改场景 fps 即可改导出文件的 fps；2) 帧数 sa = (int_end + 1) - int_start；3) 导出用的是 bpy.context.active_object（不是 selected）；4) 导出是逐帧采样，想拉长时长必须真的拉大帧范围，不能只把 int_end 写大（后半段会重复末帧静止）；5) 导入会覆盖 scene.render.fps 为文件自身的 fps，导出前必须重设目标 fps。
+
+【时间重定时（放慢/加快动画而不重做动作）】把旧 .anim 导入到新 action → 对其全部 fcurve 的 keyframe_points 做时间轴线性缩放（co[0]、handle_left[0]、handle_right[0] 一起按 (target-1)/(mx-mn) 缩放并平移到从 1 开始）→ 设 scene.render.fps → export_anim(int_start=1, int_end=target)。实测 45→90、45→120、19→45 帧（fps 15→30），姿态校验（9 个归一化时间点的四元数差角，共 297 次比较）偏差 ≤ 0.040°，可视为等效。必须连 handle 一起缩放，否则贝塞尔曲线形状会变。
+
+【校验后要收尾】用 Blender 做姿态对比会留下大量临时 action，会污染工作文件（甚至被绑在骨架上，使人误以为动画关键帧被“合并”）。验证完应 bpy.data.actions.remove 掉，并把 rig 重新绑回原本的工作 action。
+
+【重要认知】1) .anim 文件体积不是判断损坏的依据：导出器会对“恒定不变的通道”压缩（只在少部分帧写值），所以静止动画明显小于有动作的（实例：45 帧全静止 25711 字节 vs 同骨骼同长有动作 60943 字节）。2) 判断动画好坏要看【姿态数据】（用四元数旋转差角 q1.rotation_difference(q2).angle 比较，不能用欧拉角直接比）。3) Blender 5.2 中 Action 已无 .fcurves，需遍历 action.layers → strips → channelbags → fcurves。
+
+【blenderMCP 直连（不依赖 MCP 工具）】向 127.0.0.1:9876 发送 json {"type":"execute","code":<python>,"strict_json":false} + \x00 结尾，回包 JSON 含 status/stdout；长脚本写成文件再读入发送，可避开 shell 转义问题。

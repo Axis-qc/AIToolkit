@@ -106,6 +106,8 @@ async def init_db():
             name TEXT PRIMARY KEY,
             type TEXT NOT NULL,
             content TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            keywords TEXT DEFAULT '[]',
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER NOT NULL DEFAULT 1,
@@ -161,6 +163,8 @@ async def init_db():
             name_at_snapshot TEXT DEFAULT '',
             type TEXT DEFAULT '',
             content TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            keywords TEXT DEFAULT '[]',
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER DEFAULT 1,
@@ -236,9 +240,33 @@ async def init_db():
         await db.execute("ALTER TABLE entities ADD COLUMN embedding TEXT DEFAULT NULL")
     except Exception:
         pass
+    # ── 分层检索字段：summary（编码主料）与 keywords（别名表）──
+    # 正文不再进编码，改为 summary 承担；keywords 只写正文里没有的说法。
+    # 两列都可空，空时编码回退到旧口径（正文前 400 字），存量库不加这两列
+    # 会让 SELECT 报 no such column。
+    for table, col, default in (
+        ("entities", "summary", "''"),
+        ("entities", "keywords", "'[]'"),
+        ("entity_history", "summary", "''"),
+        ("entity_history", "keywords", "'[]'"),
+    ):
+        try:
+            await db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT {default}")
+        except Exception:
+            pass
     try:
         await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_entities_stale ON entities(stale_marked_at)
+        """)
+    except Exception:
+        pass
+    # 向量缓存的兜底校验要读全表 (name, updated_at)。实测无索引时这条查询
+    # 78ms（行宽 13KB，必须读整页），建成覆盖索引后 0.16ms——缓存能不能做到
+    # 「常态零成本」全靠它。列顺序按 deprecated_at 过滤 + updated_at + name 排。
+    try:
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_ver
+            ON entities(deprecated_at, updated_at, name)
         """)
     except Exception:
         pass
@@ -306,13 +334,15 @@ async def cleanup_expired():
 
     # 实体：先入墓再删
     cur = await db.execute(
-        "SELECT name, type, content, relations, properties, importance, pinned, "
-        "is_root, created_at, updated_at, deprecated_at FROM entities "
+        "SELECT name, type, content, summary, keywords, relations, properties, "
+        "importance, pinned, is_root, created_at, updated_at, deprecated_at FROM entities "
         "WHERE deprecated_at IS NOT NULL AND deprecated_at <= ?",
         (deadline,),
     )
     for row in await cur.fetchall():
         detail = {
+            "summary": row["summary"] or "",
+            "keywords": row["keywords"] or "[]",
             "relations": row["relations"] or "[]",
             "properties": row["properties"] or "{}",
             "importance": row["importance"],

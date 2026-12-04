@@ -1,0 +1,16 @@
+NAME: io_pdx_mesh 导入崩溃与贴图路径修复（2026-07-25）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2059
+
+【本机】io_pdx_mesh 插件已修复的三个缺陷（2026-07-25 实测，Blender 5.2.2）。备份：`pdx_blender/blender_import_export.py.prepatch`；回退：插件目录是 git 仓库，`git checkout -- pdx_blender/blender_import_export.py`。
+
+【修复一：缺 <object> 元素导致导入崩溃】`import_meshfile` 里 `shapes = asset_elem.find("object")` 返回 None 时直接 `for i, node in enumerate(shapes)` 崩溃 `TypeError: 'NoneType' object is not iterable`（Ross 2018 提交 f732ac1e 引入）。所有只含 locator 的 *_frame.mesh 都会中招（如 arthropoid_01_citadel_frame.mesh，根下只有 locator）。修法：判空后置 `shapes = []`，只导 locator。starbases 目录此类文件 41 个。
+
+【修复二：bpy.ops.object.join(ctx) 老 API】`ctx = bpy.context.copy()` 传字典给操作符是 Blender 2.8 前写法，5.x 报 `ValueError: 1-2 args execution context is supported`（Ross 2021 提交 beb0a229）。触发条件是同一 shape 下有 >=2 个 mesh（注意 created 是每个 shape 内部重置的，不是文件级累计）。改用 `bpy.context.temp_override(**override)`，override 里带 window/scene/view_layer/active_object/object/selected_objects/selected_editable_objects，并尽量带 area；外面包 try/except，join 失败时保留分高对象而不中断导入。starbases 目录此类文件 46 个。
+
+【修复三：贴图只找 mesh 同目录】`create_material(pdx_material, mesh, os.path.split(meshpath)[0])` 把 mesh 所在目录当贴图根（Ross 2019 提交 b7e72001），且贴图名取自 .mesh 内嵌字段。但原版大量 mesh 的贴图存在姊妹目录（如 starbases/*.mesh 引用 gfx/models/ships/<风格>/*.dds）。实测 starbases 822 处非碰撞贴图引用中 549 处不在同目录。新增 `infer_asset_root`（向上找到含 gfx 的目录）、`get_texture_index`（扫 <root>/gfx 下全部 .dds，basename 小写为键、值为候选列表，每 root 缓存）、`pick_best_texture`（同名多候选时优先目录名与 mesh 名匹配的，再比路径距离）、`resolve_texture_file`（先查同目录，再查索引，全失败则返回原猜测以便调用者告警）。`create_shader` / `create_material` 加 meshpath 与 texture_index 参数。
+
+【实测结果】starbases 全部 270 个 mesh：修复前 3 个必崩（及更宽范围未测），修复后 270/270 导入成功、硬失败 0、耗时 34.8 秒。贴图从 size=[0,0] 变为 2048x2048 已加载（ai_01_outpost.mesh 3/3）。仅 toxoid_01_ion_cannon.mesh 仍缺 6 张，因其引用的 toxic_01_* 贴图全游戏不存在，非插件问题。
+
+【尚未修复：骨架被错误复用 / 建骨崩溃】import 时若场景里已存在含同名骨的骨架，`create_skeleton` 会短路复用（`get_rig_from_bone_name` 只要收到一根同名骨就返回整个 rig，看的是单个骨名而非整套骨架）。实测：在已打开自己的核心舰体骨架（含 root 骨）的文件里导入 star_eater_01.mesh，返回的是“核心舰体骨架”而非新建，表现为导入后无新骨架、网格无蒙皮。空场景下则走到 `bpy.ops.object.mode_set(mode='EDIT')` 报 `上下文缺失活动物体`（需要 temp_override）。导入网格前先开一个干净文件可绕过。这两处同样是 Ross 旧代码（38a89077 / 255a1366）。

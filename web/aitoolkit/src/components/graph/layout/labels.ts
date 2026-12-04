@@ -1,45 +1,51 @@
 /**
- * 标签分级显示与矩形避让。
+ * 标签分级显示与屏幕矩形避让。
  *
- * 消除「糊成一团」的关键：622 个节点若全部常显名称，文字必然互相叠压。
- * 策略分三级——
- *   焦点级  选中/悬停节点及其一跳邻居，无条件参与
- *   重要级  根节点或重要度达标者，始终参与
- *   普通级  受预算限制，按重要度降序取前 N 个参与竞争
+ * 三维里标签不能再用世界坐标算：节点位置经相机投影后才是屏幕位置，
+ * 遮挡关系也由相机决定。因此本模块只接受「已经是屏幕坐标」的候选，
+ * 负责两件事——分级取预算、矩形避让。
  *
- * 有选中节点时不显示普通标签：此时画面聚焦在该节点的邻域，
- * 减少干扰才能让关系看清楚。
+ * 分三级：
+ *   强制级  选中/悬停节点及其一跳邻居，无条件参与且不被预算砍掉
+ *   普通级  受预算限制，按优先级（重要度、到相机距离）依次占位
  *
- * 候选按优先级排序后依次做矩形占位检测，位置被占的候选让位。
  * 每帧重建占用网格，避免候选间两两比较。
  */
 
-/** 只需读取坐标与优先级判定字段，不依赖具体节点类型。 */
-export interface LabelNode {
+/** 待放置的标签请求，坐标已折算到屏幕空间。 */
+export interface LabelRequest {
+  /** 调用方用于回查对应节点或边的稳定标识。 */
+  key: number
+  /** 屏幕上的锚点（节点中心）。 */
   x: number
   y: number
-  importance: number
-  isRoot: boolean
-}
-
-export interface LabelCandidate {
-  index: number
-  /** 文字锚点（屏幕坐标，节点位置）。 */
-  x: number
-  y: number
-  /** 标签绘制方向：右或左，用于减少同侧拥堵。 */
-  side: 1 | -1
+  /** 节点在屏幕上的半径，用于让文字避开圆点本身。 */
+  radius: number
+  /** 文字宽度与高度（屏幕像素）。 */
+  width: number
+  height: number
+  text: string
+  /** 越小越优先占位。 */
+  priority: number
+  /** 强制放置：两个方向都冲突时仍然绘制。 */
+  forced: boolean
+  /** 节点标签还是边标签，绘制样式不同。 */
+  kind: 'node' | 'edge'
 }
 
 export interface PlacedLabel {
-  index: number
+  key: number
+  /** 文字左边界（side 为 1）或右边界（side 为 -1）。 */
   x: number
   y: number
+  /** 绘制方向：右或左，用于减少同侧拥堵。 */
   side: 1 | -1
+  text: string
+  kind: 'node' | 'edge'
 }
 
 /** 屏幕空间矩形，避让全部在屏幕坐标下判定。 */
-export interface ScreenRect {
+interface ScreenRect {
   x0: number
   y0: number
   x1: number
@@ -98,124 +104,46 @@ class RectGrid {
   }
 }
 
-export interface LabelContext {
-  /** 世界坐标 → 屏幕坐标的缩放比。 */
-  scale: number
-  /** 世界坐标 → 屏幕坐标的平移量。 */
-  offsetX: number
-  offsetY: number
-  /** 画布可视区域（屏幕像素）。 */
-  viewWidth: number
-  viewHeight: number
-  /** 节点屏幕半径查询。 */
-  radiusOf: (index: number) => number
-  /** 标签文字宽度查询（屏幕像素，已含内边距）。 */
-  widthOf: (index: number) => number
-  /** 标签文字高度（屏幕像素）。 */
-  height: number
-  /** 是否忽略预算、全部参与竞争（对应界面的「全部标签」开关）。 */
-  showAll: boolean
-  /**
-   * 普通标签的参与预算系数。越大越多普通节点参与竞争，
-   * 对应界面上的「标签密度」滑块。
-   */
-  labelScale: number
-  /** 焦点节点集合（选中、悬停及其邻居），无条件参与。 */
-  focus: Set<number>
-  /** 是否有选中节点。此时收敛为只显示焦点与重要节点。 */
-  hasSelection: boolean
-}
-
-/** 焦点级之外，普通标签的基准预算。 */
-const BASE_BUDGET = 40
-/** 重要度达到该值的节点始终参与，不受预算限制。 */
-const ALWAYS_IMPORTANCE = 8
-/** 视口外多留的余量，避免边缘标签突现突隐。 */
-const VIEW_MARGIN = 200
-
 /**
- * 计算本帧应绘制的标签。
- * 返回按优先级排定的结果，调用方直接绘制即可。
+ * 计算本帧应绘制的标签。返回按优先级排定的结果，调用方直接绘制即可。
+ * budget 为普通级（非强制）标签的条数上限，由调用方按缩放档位决定。
  */
-export function placeLabels(nodes: LabelNode[], context: LabelContext): PlacedLabel[] {
-  const { scale, offsetX, offsetY, viewWidth, viewHeight } = context
+export function placeLabels(
+  requests: LabelRequest[],
+  viewWidth: number,
+  viewHeight: number,
+  budget: number,
+): PlacedLabel[] {
+  const forced = requests.filter(r => r.forced)
+  const normal = requests.filter(r => !r.forced)
 
-  // 先分类收集：焦点级与重要级不受预算限制，普通级按预算裁量。
-  const focusCandidates: LabelCandidate[] = []
-  const alwaysCandidates: LabelCandidate[] = []
-  const normalCandidates: LabelCandidate[] = []
-
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i]!
-    const sx = node.x * scale + offsetX
-    const sy = node.y * scale + offsetY
-
-    // 视口外直接跳过。
-    if (
-      sx < -VIEW_MARGIN || sx > viewWidth + VIEW_MARGIN ||
-      sy < -VIEW_MARGIN || sy > viewHeight + VIEW_MARGIN
-    ) {
-      continue
-    }
-
-    const candidate: LabelCandidate = {
-      index: i,
-      x: sx,
-      y: sy,
-      // 右侧优先；位于画布右半区的标签翻到左侧，避免文字顶出边界。
-      side: sx > viewWidth * 0.62 ? -1 : 1,
-    }
-
-    if (context.focus.has(i)) {
-      focusCandidates.push(candidate)
-    } else if (node.isRoot || node.importance >= ALWAYS_IMPORTANCE) {
-      alwaysCandidates.push(candidate)
-    } else {
-      normalCandidates.push(candidate)
-    }
-  }
-
-  // 普通标签的预算：showAll 时不设限，否则按密度系数放大基准值。
-  // 有选中节点时完全收起普通标签，把画面让给该节点的邻域关系。
-  let budget = 0
-  if (context.showAll) budget = normalCandidates.length
-  else if (!context.hasSelection) budget = Math.round(BASE_BUDGET * context.labelScale)
-
-  // 普通级按重要度降序取前 budget 个，同级按屏幕位置排序保证稳定不闪。
-  normalCandidates.sort((a, b) => {
-    const ia = nodes[a.index]!
-    const ib = nodes[b.index]!
-    if (ia.importance !== ib.importance) return ib.importance - ia.importance
+  // 普通级按优先级取前 budget 条；同级按屏幕位置排序，保证不闪。
+  normal.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority
     if (a.y !== b.y) return a.y - b.y
     return a.x - b.x
   })
-  const selected = normalCandidates.slice(0, Math.max(0, budget))
+  const selected = normal.slice(0, Math.max(0, budget))
 
-  // 重要级同样按重要度排序，位置更靠前者优先占位。
-  alwaysCandidates.sort((a, b) => {
-    const ia = nodes[a.index]!
-    const ib = nodes[b.index]!
-    if (ia.importance !== ib.importance) return ib.importance - ia.importance
+  // 强制级内部同样按优先级排，重要者优先占位。
+  forced.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority
     if (a.y !== b.y) return a.y - b.y
     return a.x - b.x
   })
 
   const grid = new RectGrid()
   const placed: PlacedLabel[] = []
-  const height = context.height
 
-  /** 构造某个候选在指定方向上的标签矩形。 */
-  function rectFor(candidate: LabelCandidate, side: 1 | -1): ScreenRect {
-    const radius = context.radiusOf(candidate.index)
-    const width = context.widthOf(candidate.index)
+  function rectFor(request: LabelRequest, side: 1 | -1): ScreenRect {
     const left = side === 1
-      ? candidate.x + radius + 4
-      : candidate.x - radius - 4 - width
+      ? request.x + request.radius + 5
+      : request.x - request.radius - 5 - request.width
     return {
       x0: left,
-      y0: candidate.y - height / 2,
-      x1: left + width,
-      y1: candidate.y + height / 2,
+      y0: request.y - request.height / 2,
+      x1: left + request.width,
+      y1: request.y + request.height / 2,
     }
   }
 
@@ -226,37 +154,45 @@ export function placeLabels(nodes: LabelNode[], context: LabelContext): PlacedLa
   }
 
   /**
-   * 尝试放置。优先默认方向，被占则翻到另一侧；仍被占则放弃。
-   * force 为 true 时（焦点标签）两个方向都冲突也强制放置，
-   * 保证当前操作对象的名称一定可读。
+   * 尝试放置。优先默认方向（按屏幕左右侧选），被占则翻到另一侧；
+   * 仍被占则放弃，除非是强制级。
    */
-  function tryPlace(candidate: LabelCandidate, force: boolean): void {
-    const primary = rectFor(candidate, candidate.side)
+  function tryPlace(request: LabelRequest): void {
+    const primarySide: 1 | -1 = request.x > viewWidth * 0.62 ? -1 : 1
+    const primary = rectFor(request, primarySide)
     if (insideView(primary) && !grid.intersects(primary)) {
       grid.insert(primary)
-      placed.push({ index: candidate.index, x: primary.x0, y: candidate.y, side: candidate.side })
+      placed.push({
+        key: request.key, x: primary.x0, y: request.y,
+        side: primarySide, text: request.text, kind: request.kind,
+      })
       return
     }
 
-    const flip: 1 | -1 = candidate.side === 1 ? -1 : 1
-    const secondary = rectFor(candidate, flip)
+    const flipSide: 1 | -1 = primarySide === 1 ? -1 : 1
+    const secondary = rectFor(request, flipSide)
     if (insideView(secondary) && !grid.intersects(secondary)) {
       grid.insert(secondary)
-      placed.push({ index: candidate.index, x: secondary.x0, y: candidate.y, side: flip })
+      placed.push({
+        key: request.key, x: secondary.x0, y: request.y,
+        side: flipSide, text: request.text, kind: request.kind,
+      })
       return
     }
 
-    if (force) {
+    if (request.forced) {
       const chosen = insideView(primary) ? primary : secondary
       grid.insert(chosen)
-      placed.push({ index: candidate.index, x: chosen.x0, y: candidate.y, side: chosen === primary ? candidate.side : flip })
+      placed.push({
+        key: request.key, x: chosen.x0, y: request.y,
+        side: chosen === primary ? primarySide : flipSide,
+        text: request.text, kind: request.kind,
+      })
     }
   }
 
-  // 焦点标签优先且强制显示，其次是重要节点，最后是预算内的普通标签。
-  for (const candidate of focusCandidates) tryPlace(candidate, true)
-  for (const candidate of alwaysCandidates) tryPlace(candidate, false)
-  for (const candidate of selected) tryPlace(candidate, false)
+  for (const request of forced) tryPlace(request)
+  for (const request of selected) tryPlace(request)
 
   return placed
 }

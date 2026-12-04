@@ -1,0 +1,18 @@
+NAME: 利维坦成长值系统（通用设计）
+TYPE: Design
+IMPORTANCE: 8
+LEN: 2584
+
+【通用】利维坦成长值系统——用户 2026-09-12 提出并当日落地的通用框架。已完成两轮：v1 单只实现，v2 重构为**每只利维坦一套独立变量 + 两列卡片式 UI**。【状态：代码已落地、语法检查零问题，尚未游戏内实测；2026-09-12 已调平喂食节奏】
+
+【需求原文】利维坦应还有一个自身的成长值；和英雄舰一样可以通过战斗增加成长值；还可以通过消耗资源增加成长值（例：噬星者每月消耗 10 能量币 +1）；成长值增加个体战斗力。
+
+【v2（当前）核心设计】1) **每只利维坦一套独立变量**，用 $TYPE$ 拼变量名（原版先例：shroud_shadows_scripted_effects.txt 的 which = $TYPE$_government_weight）：lev_<TYPE>_growth / _growth_level / _growth_next / _feed_level / _cost_low|mid|high / _gain_low|mid|high。所有效果参数化调用，如 lev_growth_check_level = { TYPE = stellarite }。2) 成长值性质=只增不减（无机制扣回）：吞噬恒星只 +能量、重燃恒星只 −能量。3) 升级阈值同英雄舰：10/30/70/130/220/350/520/750/1050/1500/2200（1→12 级共 6830 点），升级时扣除阈值（经验型）；12 级后每级 5000 无上限。4) 战斗力乘数 **直接用 lev_<TYPE>_growth_level**（不是 level−1）——用户明确要求「开局就白送一阶加成，毕竟没有普通舰队陪跑，而且技能伤害也不高，数值可后调」。⑤ 绝不能用累积值当乘数（12 级需 2200 点，会算出十万级）。6) 两条来源：战斗 lev.20（on_ship_destroyed_perp，同星系击杀敌舰，成长 += 敌舰 max_hp ÷ 100 向上取整，逐只判定哪只在击杀星系内）；营养 lev.21（on_monthly_pulse_country → lev_feed_settle_all 遍历已解锁利维坦）。7) 营养档位低/中/高：**消耗沿用 等级×5/10/20 EC，收益已改为固定低4/中8/高16 成长/月**（2026-09-12 调平衡：原为等级×1/2/4 即倍率与等级挂钩，用户实测「开局几年就能四五级」过快，改为与等级脱钩的固定常数，落在 lev_growth_effects.txt 的 lev_feed_recalc 收益段；换算率不再恒为 5:1）；资源不足当月中止（不涨、不降档、不提示）。固定常数也顺手消除了低档 ×0.5 导致的状态栏小数瓕疵。8) 营养资源按利维坦定制（噬星者=能量币）。9) 12 级后斜率不衰减，接受超模（已知会突破《数值设计规范》§10.1 的单技能 5×/总 DPS 15×）。10) **无「成长规则」文字面板**——规则靠卡片数字自解释。
+
+【UI（v2 卡片式）】br_level_view.gui 底部标签栏新增第 6 页签「利维坦」（容器宽 824→960，新按钮 x=800，用 lev_ui_tab_switch）。内容区为**两列卡片网格**（卡片 456×176，列 x=0/466，行 y=0/186/372），外层 containerWindowType "lev_card_scroll" 加 verticalScrollbar = "right_vertical_slider" + clipping = yes 实现纵向滚动（原版先例：discoveries_view.gui 的 relics_content）。单卡：名称 / 成长等级+成长值 / 三档消耗一览 / 低中高停止四按钮（已选档位靠 allow 自动灰化）。**已预留 6 个卡片槽**：stellarite 噬星者 / drake 以太巨龙 / shard 蓝龙莎德 / wraith 灵体幽魂 / horror 次元魔物 / toxic_god 毒神；只有噬星者接实，其余靠 lev_card_<TYPE> 的 potential（页签 6 + has_country_flag lev_<TYPE>_unlocked）整体隐藏。
+
+【新增一只利维坦要动四处】① lev_leviathan_triggers.txt 的 lev_is_leviathan_ship 加一行 is_ship_size；② lev_growth_events.txt 的 lev.20 加一个 if 分支；③ lev_feed_settle_all 加一行；④ UI 卡片槽（button_effects + gui）。其余调用点全部参数化，不需改。
+
+【文件清单】common/scripted_triggers/lev_leviathan_triggers.txt；common/scripted_effects/lev_growth_effects.txt；events/lev_growth_events.txt（lev.20/lev.21）；common/button_effects/lev_ui_buttons.txt（lev_ui_tab_active / lev_ui_tab_switch / 6 个 lev_card_<TYPE> / 24 个 lev_feed_<TYPE>_<tier>，由脚本生成）；localisation/simp_chinese/lev_growth_l_simp_chinese.yml（UTF-8 BOM）；interface/br_level_view.gui（改）。已删除：common/scripted_loc/lev_growth_loc.txt（GetLevFeedName，卡片不再显示档位名后废弃）。
+
+【环境】WorkBuddy；工程位于 C:/Users/hp/Documents/Paradox Interactive/Stellaris/mod/stellaris_godie。

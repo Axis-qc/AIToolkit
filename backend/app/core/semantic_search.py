@@ -17,51 +17,38 @@
 
 不经过切词、不经过字面匹配、不与其他臂融合：语义检索单独可用，才谈得上与
 字面/融合链路做对照。
+
+向量与指纹校验走 recall.get_vector_matrix 的进程内缓存（见那里的说明），
+本模块只负责把查询编码、算余弦、补元信息、排序返回。
 """
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
 from . import embedding as emb
 from .db import _connect
-from .recall import _fingerprint_of, _load_all_entities, _parse_embedding_cell, refresh_embeddings
+from .recall import get_vector_matrix
 
 logger = logging.getLogger(__name__)
 
 
-async def _reload(names: list[str]) -> dict[str, list[float]]:
-    """重算指定实体的向量并写回，返回成功重算的 {name: vector}。
+async def _load_meta(names: list[str]) -> dict[str, dict]:
+    """按名字取命中行的元信息（type/importance/pinned）。
 
-    复用 recall.refresh_embeddings（带锁、只算指纹不符的），避免两套自愈逻辑
-    各写各的。返回的向量直接用于本次检索，省去再读一次库。
+    这三项不进向量缓存：importance 与 pinned 的写入路径不更新 updated_at，
+    缓存化的时间戳校验发现不了它们的变化，缓进来就会用过期的重要度排序。
     """
     if not names:
         return {}
-    try:
-        stats = await refresh_embeddings(names)
-    except Exception as exc:  # 自愈失败不能影响本次检索，如实记日志即可
-        logger.warning("lazy embedding refresh failed: %s", exc)
-        return {}
-    if stats.get("available") is False:
-        logger.warning("lazy embedding refresh skipped: %s", stats.get("error"))
-
-    # 重算后从库里取回这批的向量
     db = await _connect()
     placeholders = ",".join("?" for _ in names)
     cur = await db.execute(
-        f"SELECT name, type, content, relations, importance, pinned, embedding "
-        f"FROM entities WHERE deprecated_at IS NULL AND name IN ({placeholders})",
+        f"SELECT name, type, importance, pinned FROM entities "
+        f"WHERE deprecated_at IS NULL AND name IN ({placeholders})",
         tuple(names),
     )
-    refreshed: dict[str, list[float]] = {}
-    for row in await cur.fetchall():
-        vector, stored_fp = _parse_embedding_cell(row["embedding"])
-        if vector is None or stored_fp != _fingerprint_of(row):
-            continue
-        refreshed[row["name"]] = vector
-    return refreshed
+    return {r["name"]: dict(r) for r in await cur.fetchall()}
 
 
 async def semantic_search(
@@ -92,45 +79,41 @@ async def semantic_search(
         reason = emb.last_error() or "查询编码失败"
         return [{"error": reason, "model_available": False}]
 
-    rows = await _load_all_entities()
-    meta: dict[str, dict] = {}
-    needs_refresh: list[str] = []
-    refreshed: dict[str, list[float]] = {}
-    failed: list[str] = []
+    cached = await get_vector_matrix()
+    if cached is None:
+        # numpy 缺失时缓存不可用。宁可如实报错，也不要静默返回空排序。
+        reason = "numpy 不可用，向量矩阵缓存无法建立"
+        logger.warning("semantic_search unavailable: %s", reason)
+        return [{"error": reason, "model_available": False}]
 
-    for row in rows:
-        vector, stored_fp = _parse_embedding_cell(row["embedding"])
-        if vector is not None and stored_fp == _fingerprint_of(row):
-            meta[row["name"]] = {"row": row, "vector": vector}
-            continue
-        # 向量缺失或指纹过期（正文被改过）：标记自愈，本次一并纳入
-        needs_refresh.append(row["name"])
+    names: list[str] = cached["names"]
+    scored = cached["scored"]
+    failed = cached["failed"]
 
-    if needs_refresh:
-        refreshed = await _reload(needs_refresh)
-        by_name = {r["name"]: r for r in rows}
-        for name, vector in refreshed.items():
-            row = by_name.get(name)
-            if row is not None:
-                meta[name] = {"row": row, "vector": vector}
-        failed = [n for n in needs_refresh if n not in refreshed]
-        if failed:
-            logger.warning("semantic_search: %d 条自愈失败被跳过: %s", len(failed), failed[:5])
+    if failed:
+        logger.warning("semantic_search: %d 条自愈失败被跳过", failed)
 
-    names = list(meta.keys())
-    matrix = [meta[n]["vector"] for n in names]
-
-    scored: list[tuple[str, float]] = []
-    if matrix:
-        sims = await asyncio.to_thread(emb.cosine_matrix, query_vector, matrix)
+    hits: list[tuple[str, float]] = []
+    if names:
+        sims = await asyncio.to_thread(emb.cosine_against_matrix, query_vector, cached["matrix"])
+        if len(sims) != len(names):
+            reason = f"余弦结果条数不符（{len(sims)}/{len(names)}）"
+            logger.warning("semantic_search unavailable: %s", reason)
+            return [{"error": reason, "model_available": False}]
         for name, sim in zip(names, sims):
             if sim >= min_cosine:
-                scored.append((name, float(sim)))
-    scored.sort(key=lambda item: item[1], reverse=True)
+                hits.append((name, float(sim)))
+        hits.sort(key=lambda item: item[1], reverse=True)
+
+    top = hits[: max(top_k, 0)]
+    meta = await _load_meta([n for n, _s in top])
 
     results: list[dict] = []
-    for rank, (name, sim) in enumerate(scored[: max(top_k, 0)], 1):
-        row = meta[name]["row"]
+    for rank, (name, sim) in enumerate(top, 1):
+        row = meta.get(name)
+        if row is None:
+            # 取元信息时实体已被并发软删除：排序依据还在，但展示不出来，跳过
+            continue
         entry: dict = {
             "entity": name,
             "type": row["type"],
@@ -146,11 +129,11 @@ async def semantic_search(
         results[0]["vector_arm"] = {
             "model": emb.MODEL_NAME,
             "dim": emb.EMBEDDING_DIM,
-            "scored": len(names),
-            "refreshed": len(refreshed),
-            "refresh_needed": len(needs_refresh),
-            "refresh_failed": len(failed),
-            "filtered_out": len(names) - len(scored),
+            "scored": scored,
+            "refreshed": cached["healed"],
+            "refresh_needed": cached["refresh_needed"],
+            "refresh_failed": failed,
+            "filtered_out": scored - len(hits),
             "min_cosine": min_cosine,
             "model_available": True,
             "last_error": None,

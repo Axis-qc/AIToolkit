@@ -1,0 +1,26 @@
+NAME: Stellaris 天空盒与星系背景（worldgfx）可改性
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 3013
+
+【通用】Stellaris 天空盒 / 星系背景（worldgfx）可改性与新增可行性，2026-09 实测探索（原版目录 G:\SteamLibrary\steamapps\common\Stellaris，游戏版本 Cygnus v4.5.0 (8697)，直接读文件核实）。
+
+【两套天空盒是分开的，别混】星系视图背景（进入恒星系后的星空）走 gfx/worldgfx/*.txt 的 gfx_settings 表 + gfx/map/sky_*.dds 与 gfx/worldgfx/*.dds；银河地图背景走 gfx/map 的底图。上一实体「银河地图渲染与领土着色链路」已定下：gfx/map 底图绑定是引擎硬编码（grep "gfx/map/" 在全部 .asset 与 interface\*.gfx 里零命中）。两者机制不同，能改程度也不同。
+
+【星系背景数据表：gfx/worldgfx/，共 20 个 .txt，全部是 gfx_settings 块】每个文件首行 #reloadworldgfx，靠 world = <名> 标签绑定。已确认的 world 名：default、system_view、ship_designer、ship_design_icon、ship_details_view、customization_view_planet、customization_view_ringworld、a_star、b_star、g_star、k_star、m_star、f_star、ed_star、t_star、black_hole、neutron_star、pulsar、rift_star、toxoid_star、pirate。
+
+【每块 gfx_settings 可改字段（以 star_g_class.txt 为例）】bloom_effect/downsample_effect/restore_effect/restore_bloom_effect（按 Effect 名引用）、color_lut（可换 .tga）、environment_map（cubemap .dds）、galaxy_background = { texture = "gfx/map/sky_core.dds" trigger = { distance_to_core_percent < 0.50 } ycocg = yes }（可多条目按距银河中心距离分档，这是星系背景可分层换图的关键）、galaxy_background_hsv_shift、galaxy_background_lut、cubemap_intensity、system_back_light_diffuse、ambient、cam_light_1/2/3_diffuse、rim_light_diffuse、light_hdr_range、bright_threshold、bloom_width/scale/iterations、emissive_bloom_strength、lens_flare_* 全套、hdr_min/max_adjustment、hdr_adjustment_speed、tonemap_middlegrey、tonemap_whiteluminance、lava_*、tex_lava_noise/diffuse、tex_stone_diffuse、system_light（指向 gfx/lights/*.asset 的具名光源，如 "g_class_star"）。
+
+【银河背景图的三条替换路径】一是 galaxy_background 条目里的 texture 路径直接改成自己 mod 里的新 dds（这是路径引用，不是内置名单，可指向新增文件）；二是 galaxy_background_hsv_shift 调色而不换图；三是 galaxy_background_lut 换调色 lut。所有星系共用同一组 gfx/map/sky_core|mid|rim.dds（各 25MB），仅用 trigger 与 hsv_shift 区分。
+
+【新增 vs 覆盖的关键结论】gfx/worldgfx/*.txt 靠 world = <名> 标识，而 world 名与 common/star_classes/00_star_classes.txt 的 class = 值一一对应（已核实的 class 值：a_star、b_star、f_star、g_star、k_star、m_star、black_hole、neutron_star、pulsar、rift_star、t_star、toxoid_star）。star_classes 文件头注释明写 class 是 "ID as referenced by GFX and code, to determine lighting"。因此：想让自己的新天空盒绑到新星系类型，必须同时能新增 star_class（common/star_classes 可新增文件，已证实该目录原版仅 00_star_classes.txt，且 wiki 明说 create a new file and place it）与新增 worldgfx 条目；星系视图背景这一侧比 gfx/map 底图宽松，因为 galaxy_background 是字面路径而非内置名单。
+
+【社区实证】Vivid Skies(id 2132296437) 作者在评论区明确回答「I only overwrite vanilla worldgfx files」——主流做法是覆盖原版 worldgfx 文件而非新增独立 world。同作者说「There is no technical obstacle for me to make one for a custom star class, is there?」且自述对 cubemap 用 ycocg 压缩、environment map 用 dtx1。Dark Skies(id 855823025) 是同类覆盖件，用改 skybox 让星云外星空变黑。
+
+【贴图约束】sky_*.dds 需与 ycocg 标志匹配（galaxy_background 条目里 ycocg = yes/no 必须与贴图编码一致，否则颜色错）；gfx/worldgfx/stars.dds 为 default world 背景（16MB）。原版所有 worldgfx 文本均无 BOM。
+
+【调试】worldgfx 文件首行的 #reloadworldgfx 注释提示存在同类控制台命令；改 worldgfx 后可先在游戏里 reloadworldgfx 而不是重启。
+
+【本机实例】Special Effects Beautification mod 下已建有 gfx/worldgfx 目录但是空的（0 项），尚未利用这条链路。
+
+【未验证项】新增 world 名能否被引擎真正加载未做实机验证（无现成社区先例，主流均为覆盖）；galaxy_background 指向 mod 内新路径是否需同盘符或额外注册未验；以上均为静态文件与社区陈述证据。

@@ -5,6 +5,8 @@
 import json
 
 from .db import _connect, cleanup_expired, history_versions, now_ts, prune_entity_history
+from .embedding import first_paragraph
+from .recall import invalidate_vectors
 
 
 # ── 实体历史快照 ───────────────────────────────────────
@@ -16,12 +18,12 @@ from .db import _connect, cleanup_expired, history_versions, now_ts, prune_entit
 # 这样 version 1 是初始版本，回滚到 version N 得到的是第 N 次改动前的样子。
 
 _HISTORY_COLS = (
-    "type, content, relations, properties, importance, pinned, is_root, "
+    "type, content, summary, keywords, relations, properties, importance, pinned, is_root, "
     "stale_marked_at, verified_until, created_at, updated_at"
 )
 
 _HISTORY_TEXT_FIELDS = (
-    "type", "content", "relations", "properties", "importance", "pinned",
+    "type", "content", "summary", "keywords", "relations", "properties", "importance", "pinned",
     "is_root", "stale_marked_at", "verified_until", "created_at", "updated_at",
 )
 
@@ -43,18 +45,17 @@ async def _snapshot_entity(db, name: str, kind: str, note: str = ""):
         "SELECT COALESCE(MAX(version), 0) FROM entity_history WHERE name=?", (name,)
     )
     version = (await cur.fetchone())[0] + 1
+    # 占位符按列数动态生成：以前写死 17 个，加列时漏改会让 INSERT 与 VALUES
+    # 条数对不上而抛错，或更糟——列与值错位地把内容写进邻居字段。
+    values: list = [name, version, now_ts(), kind, note, name]
+    values += [row[col] for col in _HISTORY_TEXT_FIELDS]
+    placeholders = ", ".join("?" for _ in values)
     await db.execute(
         "INSERT INTO entity_history ("
         "name, version, changed_at, change_kind, change_note, name_at_snapshot, "
         + _HISTORY_COLS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            name, version, now_ts(), kind, note, name,
-            row["type"], row["content"], row["relations"], row["properties"],
-            row["importance"], row["pinned"], row["is_root"],
-            row["stale_marked_at"], row["verified_until"],
-            row["created_at"], row["updated_at"],
-        ),
+        f") VALUES ({placeholders})",
+        tuple(values),
     )
     await prune_entity_history(db, name)
     return version
@@ -121,6 +122,7 @@ async def get_entity_history_version(name: str, version: int) -> dict | None:
         item[col] = row[col]
     item["relations"] = json.loads(item["relations"] or "[]")
     item["properties"] = json.loads(item["properties"] or "{}")
+    item["keywords"] = json.loads(item["keywords"] or "[]")
     item["pinned"] = bool(item["pinned"])
     item["is_root"] = bool(item["is_root"])
     return item
@@ -153,10 +155,10 @@ def _diff_entity(current: dict | None, snapshot: dict) -> dict:
             if now_val != old_val:
                 changes.append({"field": field, "current": now_val, "target": old_val})
             continue
-        if field in ("relations", "properties"):
-            # 两者都是 JSON 列，不解析就会因为「字符串 vs 对象」恒不相等而虚报改动
-            if _norm_json(now_val, [] if field == "relations" else {}) != \
-               _norm_json(old_val, [] if field == "relations" else {}):
+        if field in ("relations", "properties", "keywords"):
+            # 三者都是 JSON 列，不解析就会因为「字符串 vs 对象」恒不相等而虚报改动
+            fallback = {} if field == "properties" else []
+            if _norm_json(now_val, fallback) != _norm_json(old_val, fallback):
                 changes.append({
                     "field": field,
                     "current": now_val,
@@ -323,11 +325,13 @@ async def rollback_entity(name: str, version: int, dry_run: bool = True,
             renamed = True
 
         await db.execute(
-            "UPDATE entities SET type=?, content=?, relations=?, properties=?, "
+            "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
+            "relations=?, properties=?, "
             "importance=?, pinned=?, is_root=?, stale_marked_at=?, verified_until=?, "
             "updated_at=? WHERE name=?",
             (
-                snapshot["type"], snapshot["content"],
+                snapshot["type"], snapshot["content"], snapshot["summary"] or "",
+                json.dumps(snapshot["keywords"], ensure_ascii=False),
                 json.dumps(snapshot["relations"], ensure_ascii=False),
                 json.dumps(snapshot["properties"], ensure_ascii=False),
                 snapshot["importance"], int(snapshot["pinned"]),
@@ -344,6 +348,8 @@ async def rollback_entity(name: str, version: int, dry_run: bool = True,
 
     # relations 或改名都会影响索引，统一重建，避免留下悬空边
     await refresh_relation_index(target_name)
+    # 回滚改了正文/摘要/关系，旧名与新名都要重取（改名时旧行已不存在）
+    invalidate_vectors([name, target_name])
     result["restored_name"] = target_name
     result["renamed"] = renamed
     return result
@@ -358,8 +364,15 @@ async def upsert_entity(
     relations: list | None = None,
     props: dict | None = None,
     is_root: bool = False,
+    summary: str | None = None,
+    keywords: list | None = None,
 ):
-    """创建或更新实体。支持 content/relations 新字段，自动维护关系索引。"""
+    """创建或更新实体。支持 content/relations 新字段，自动维护关系索引。
+
+    summary/keywords 是检索专用层：summary 为空且调用方没显式给值时，
+    沿用库里已有的 summary（不给就清空会让每次重写正文都丢掉人工调的摘要）。
+    keywords 同理，None 表示「不改」，空列表表示「显式清空」。
+    """
     db = await _connect()
     now = now_ts()
     relations_json = json.dumps(relations or [], ensure_ascii=False)
@@ -367,18 +380,32 @@ async def upsert_entity(
 
     # 检查是否存在——决定 created_at
     cur = await db.execute(
-        "SELECT type, content, relations, properties, is_root FROM entities WHERE name=?", (name,)
+        "SELECT type, content, summary, keywords, relations, properties, is_root "
+        "FROM entities WHERE name=?", (name,)
     )
     row = await cur.fetchone()
     exists = row is not None
 
     if exists:
+        # 未显式给值的字段保留原样，避免重写正文时把人工调的摘要与别名抹掉。
+        # 例外是「库里摘要本来就是空」：那就顺手用新正文首段补上，
+        # 否则这条会一直以旧口径兜底。
+        if summary is not None:
+            new_summary = summary
+        else:
+            new_summary = (row["summary"] or "") or first_paragraph(content)
+        keywords_json = (
+            json.dumps(keywords, ensure_ascii=False) if keywords is not None
+            else (row["keywords"] or "[]")
+        )
         # 同值重放不存快照。save() 每次都调 upsert_entity，重放同一份内容
         # 若照样各存一版，N 版额度会被同一份内容吃满，把真正需要的那版
         # （含原始正文的）挤出窗口，回滚就再也回不到改动前了（实测确认）。
         if not (
             etype == row["type"]
             and (content or "") == (row["content"] or "")
+            and (new_summary or "") == (row["summary"] or "")
+            and _same_json(keywords_json, row["keywords"], [])
             and _same_json(relations_json, row["relations"], [])
             and _same_json(props_json, row["properties"], {})
             and int(is_root) == int(row["is_root"] or 0)
@@ -386,19 +413,29 @@ async def upsert_entity(
             # 覆盖写入会丢掉旧正文，先存快照再改
             await _snapshot_entity(db, name, "upsert", "写入覆盖")
         await db.execute(
-            "UPDATE entities SET type=?, content=?, relations=?, properties=?, is_root=?, updated_at=? WHERE name=?",
-            (etype, content, relations_json, props_json, int(is_root), now, name),
+            "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
+            "relations=?, properties=?, is_root=?, updated_at=? WHERE name=?",
+            (etype, content, new_summary, keywords_json, relations_json,
+             props_json, int(is_root), now, name),
         )
     else:
+        keywords_json = json.dumps(keywords or [], ensure_ascii=False)
+        # 新建实体没给 summary 就取正文首段：不让新记忆以空摘要落库，
+        # 否则它会以旧口径（正文前 400 字）参与编码，与同批实体口径不一致。
+        new_summary = summary if summary is not None else first_paragraph(content)
         await db.execute(
-            "INSERT INTO entities (name, type, content, relations, properties, is_root, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, etype, content, relations_json, props_json, int(is_root), now, now),
+            "INSERT INTO entities (name, type, content, summary, keywords, relations, "
+            "properties, is_root, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, etype, content, new_summary, keywords_json, relations_json,
+             props_json, int(is_root), now, now),
         )
     await db.commit()
 
     # 自动维护关系索引
     await refresh_relation_index(name)
+    # 向量缓存标脏：本条正文/摘要/关键词/关系可能都变了，只作废它自己
+    invalidate_vectors([name])
 
 
 async def _rename_entity(db, old_name: str, new_name: str, overrides: dict | None = None):
@@ -471,6 +508,8 @@ async def update_entity(
     new_content: str | None = None,
     new_relations: list | None = None,
     new_is_root: bool | None = None,
+    new_summary: str | None = None,
+    new_keywords: list | None = None,
 ) -> bool:
     """更新实体字段。传 None 的字段保留原值。支持重命名（new_name）。
     重命名时自动更新 relation_index / facts.about_entities / conversation_mentions。
@@ -485,6 +524,15 @@ async def update_entity(
     effective_name = new_name if new_name is not None else name
     etype = new_type if new_type is not None else row["type"]
     content = new_content if new_content is not None else row["content"]
+    # 更新路径不做「摘要为空就补首段」的兜底：memory.update 会拿
+    # update_entity(new_type=None, new_props=None) 当存在性检查，顺手补摘要
+    # 就等于一次存在性检查也占掉一格历史额度。空摘要由回填脚本统一处理。
+    summary = new_summary if new_summary is not None else (row["summary"] or "")
+    keywords_json = (
+        json.dumps(new_keywords, ensure_ascii=False)
+        if new_keywords is not None
+        else (row["keywords"] or "[]")
+    )
     props = json.dumps(new_props) if new_props is not None else row["properties"]
     relations_json = (
         json.dumps(new_relations, ensure_ascii=False)
@@ -521,6 +569,8 @@ async def update_entity(
 
         # 改名后索引重建用新名称
         await refresh_relation_index(new_name)
+        # 旧名要作废（缓存里那一行的 name 已经不成立），新名要重取
+        invalidate_vectors([name, new_name])
         return True
 
     # ── 普通更新（不改名）──
@@ -530,6 +580,8 @@ async def update_entity(
     changed = (
         etype != row["type"]
         or (content or "") != (row["content"] or "")
+        or (summary or "") != (row["summary"] or "")
+        or (keywords_json or "[]") != (row["keywords"] or "[]")
         or (relations_json or "[]") != (row["relations"] or "[]")
         or (props or "{}") != (row["properties"] or "{}")
         or int(is_root) != int(row["is_root"] or 0)
@@ -537,14 +589,18 @@ async def update_entity(
     if changed:
         await _snapshot_entity(db, name, "update", "就地修改")
     await db.execute(
-        "UPDATE entities SET type=?, content=?, relations=?, properties=?, is_root=?, updated_at=? WHERE name=?",
-        (etype, content, relations_json, props, is_root, now, name),
+        "UPDATE entities SET type=?, content=?, summary=?, keywords=?, relations=?, "
+        "properties=?, is_root=?, updated_at=? WHERE name=?",
+        (etype, content, summary, keywords_json, relations_json, props, is_root, now, name),
     )
     await db.commit()
 
     # 如果 relations 或 is_root 变了，刷新索引
     if new_relations is not None or new_is_root is not None:
         await refresh_relation_index(name)
+    # 向量缓存标脏。改 importance/pinned/is_root 也会走到这里，但那些字段
+    # 不进向量，多标一次脏只是下次重建时命中同值、白白多扫一行，代价可忽略。
+    invalidate_vectors([name])
     return True
 
 
@@ -618,6 +674,8 @@ def _row_to_detail(row) -> dict:
         "name": row["name"],
         "type": row["type"],
         "content": row["content"] or "",
+        "summary": row["summary"] or "",
+        "keywords": json.loads(row["keywords"] or "[]"),
         "relations": json.loads(row["relations"] or "[]"),
         "properties": json.loads(row["properties"] or "{}"),
         "importance": row["importance"],
@@ -632,8 +690,8 @@ def _row_to_detail(row) -> dict:
 
 
 _DETAIL_COLS = (
-    "name, type, content, relations, properties, importance, pinned, is_root, "
-    "created_at, updated_at, deprecated_at, stale_marked_at, verified_until"
+    "name, type, content, summary, keywords, relations, properties, importance, "
+    "pinned, is_root, created_at, updated_at, deprecated_at, stale_marked_at, verified_until"
 )
 
 
@@ -706,6 +764,8 @@ async def list_entities_paged(
         }
         if include_content:
             item["content"] = row["content"] or ""
+            item["summary"] = row["summary"] or ""
+            item["keywords"] = json.loads(row["keywords"] or "[]")
             item["relations"] = json.loads(row["relations"] or "[]")
             item["properties"] = json.loads(row["properties"] or "{}")
         items.append(item)
@@ -840,6 +900,9 @@ async def batch_update_entities(
         await db.execute(f"UPDATE entities SET {', '.join(sets)} WHERE name=?", params)
         await db.commit()
         applied.append(name)
+
+    # 批量整理改的多是类型/重要度/标注，只有类型进向量，统一标脏即可
+    invalidate_vectors(applied)
 
     return {
         "applied": applied,
@@ -1087,6 +1150,7 @@ async def soft_delete_entity(name: str) -> bool:
     await db.execute("DELETE FROM conversation_mentions WHERE entity_name=?", (name,))
     await db.commit()
     await cleanup_expired()
+    invalidate_vectors([name])
     return True
 
 
@@ -1121,6 +1185,7 @@ async def restore_entity(name: str) -> bool:
         (name,),
     )
     await db.commit()
+    invalidate_vectors([name])
     return True
 
 
@@ -1182,15 +1247,17 @@ async def migrate_from_old_schema():
         if any(r["name"] == to_name and r.get("rel", "") == rel_type for r in rels):
             continue
         rels.append({"name": to_name, "rel": rel_type})
+        # 关系进指纹，改写后必须带上 updated_at，否则向量缓存的兜底校验看不见这次变化
         await db.execute(
-            "UPDATE entities SET relations=? WHERE name=?",
-            (json.dumps(rels, ensure_ascii=False), from_name),
+            "UPDATE entities SET relations=?, updated_at=? WHERE name=?",
+            (json.dumps(rels, ensure_ascii=False), now_ts(), from_name),
         )
         migrated += 1
     await db.commit()
     # 全量重建索引
     if migrated:
         await rebuild_relation_index()
+        invalidate_vectors(None)
     return f"迁移完成：处理 {migrated} 条旧关系"
 
 
@@ -1319,9 +1386,11 @@ async def merge_entities(source: str, target: str) -> str:
         "SELECT relations FROM entities WHERE name=?", (target,)
     )).fetchone())["relations"] or "[]")
     tgt_rels.extend(plan["relations_to_move"])
+    # 关系并入会改目标的编码文本（relations 进指纹），updated_at 必须跟着走，
+    # 否则缓存的时间戳校验看不出变化，会继续用旧向量。此前这里漏更新。
     await db.execute(
-        "UPDATE entities SET relations=? WHERE name=?",
-        (json.dumps(tgt_rels, ensure_ascii=False), target),
+        "UPDATE entities SET relations=?, updated_at=? WHERE name=?",
+        (json.dumps(tgt_rels, ensure_ascii=False), now_ts(), target),
     )
     await refresh_relation_index(target)
 
@@ -1358,6 +1427,8 @@ async def merge_entities(source: str, target: str) -> str:
 
     # 5. 软删除源实体
     await soft_delete_entity(source)
+    # 目标的关系并进来了、源没了，两边都要重取（源侧软删除已标脏，这里兜一次）
+    invalidate_vectors([source, target])
 
     return (
         f"已合并实体「{source}」→「{target}」："

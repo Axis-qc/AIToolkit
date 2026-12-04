@@ -1,0 +1,24 @@
+NAME: 群星模型工具集（C:\StellarisMod\工具\模型工具）
+TYPE: 文件
+IMPORTANCE: 4
+LEN: 2725
+
+【DSH】【通用】群星（Stellaris）模型/动画工具集。位置 C:\StellarisMod\工具\模型工具\（C:\StellarisMod 是指向 mod 工作区的 junction），与 工具\图片工具\ 同级同规范（README.md + 脚本\）。
+
+【先看哪份】做模型/动画前先读 模型动画规则.md（硬性 7 条、导出前检查清单、排查顺序）；用工具时看 README.md（命令用法）。
+
+【2026-09-20 清理结果】用户要求：脚本生成完 mod 文件之后就不再使用，产物验收通过即清理，防止日后手动修改被重跑脚本覆盖。共用回收站删了 49 项（43 个一次性脚本 + add_mesh_locators.py + __pycache__ + 工作\ 两个中间产物目录 + 备份\ + 空的 工作\）。判定标准：通用可复用能力（诊断/校验/修复/基础设施）保留；针对具体资产的一次性生成器、手工覆盖器、轮次脚本、中间产物、以及「为绕开已查清且有正解的问题而存在」的脚本一律清。
+
+【当前目录结构】只剩四项：脚本\（7 个 py，纯 Python）、blender后台脚本\（8 个 py）、插件补丁\（6 个文件）、README.md + 模型动画规则.md。已删的目录：工作\、备份\、预览\（均不再存在，任务中间产物用完即清，不留在工具目录）。
+
+【两个脚本目录的分界】脚本\ 是纯 Python，直接解析 .anim / .mesh 二进制，不开 Blender，快且能对任意文件跑；blender后台脚本\ 必须借 Blender 的骨架/场景/导出器，用 `blender -b --python <脚本> -- <参数>` 另起后台进程。例外：blender后台脚本\_bl_exec.py 自身是纯 Python（从外部命令行驱动已运行的 Blender，TCP 127.0.0.1:9876）。
+
+【脚本\】_common.py（PDX 二进制读写公共库，.anim 与 .mesh，被其余 6 个脚本 import；write_anim 改缩放布局时强制初始 s 分量数与采样步长同传并校验）、anim_report.py（结构+通道诊断+缩放专项，验 len(s)=[1]）、anim_compare.py（逐帧数值比对，区分浮点噪声与实质差异，q 允许取反，--bytes 逐字节比）、anim_scan_layout.py（递归统计缩放布局分布，出现 (3,) 就是错的）、anim_to_uniform_scale.py（缩放 3->1 分量就地转换，--dry-run / --no-backup，写回后自检）、mesh_dump.py（骨骼层级/重名骨/蒙皮/定位器）、check_anim_is_vanilla.py（判断某 .anim 是原版原文还是重导出产物）。
+
+【blender后台脚本\】check_anim_import.py（导入并度量骨名/键帧骨数/逐骨位移跳变/顶点组加权，不保存文件，可与在跑的 Blender 并存）、check_anim_roundtrip.py（导入->重导出->用 anim_compare 比对，--uniform 等价于勾 chk_uniform_scale）、profile_anim_import.py（导入耗时与 cProfile 热点）、probe_bone_inherit.py（实测骨骼继承设置对 matrix_basis 的影响）、verify_fast_keys.py（改了插件写关键帧的代码必跑）、lift_tail_keyframe.py（绕世界 X 轴旋转指定骨链后重导出，抬尾/姿态修正）、add_root_sway.py（给 root 叠加整周期正弦摆动，首末帧为 0）、_bl_exec.py（把 .py exec 进正在运行的 Blender）。注意：这两个目录里唯一会写动画文件的是 lift_tail_keyframe.py 与 add_root_sway.py，但两者都要求显式分别传【输入 anim】与【输出 anim】，不会就地覆盖输入文件。
+
+【已删除 add_mesh_locators.py（2026-09-20）】原用途是绕开导出器直接改 .mesh 的 locator 段写武器挂点，理由是「插件导出器算错了挂点的父骨相对变换」。该归因**不准确**：真实原因是 get_locators_info 父骨取绑定姿势（bone.matrix_local）而挂点取当前姿势（obj.matrix_world），两者混用，只要导出瞬间骨架不在绑定姿势就会把 p/q 烘进动画姿势（实测偏 25.5 单位）。这不是本项目骨架特异问题，对任何骨架都成立，且正解很简单——导出前把骨架 pose_position 设 REST。此规则已写入 模型动画规则.md 第 7 条硬性规则与导出前检查清单，因此绕开方案已无存在价值。挂点坐标数学（文件空间↔骨局部）已另存为实体「Stellaris .mesh locator 挂点坐标算法（文件空间↔骨局部）」。
+
+【插件补丁\】blender_import_export.patch（25KB，对 pdx_blender/blender_import_export.py 的 17 个 hunk）与 blender_ui.patch（1.2KB，1 个 hunk），各配 .orig（未改动原件）/ .patched（已打补丁后的完整文件快照）：改的是 io_pdx_mesh 插件，共 6 项——骨骼按「骨名+出现序号」匹配修重名骨塌缩、导出时还原 Blender 唯一化过的骨名、fps 精确保留、缩放模式不一致时告警、新增快速写关键帧路径（51 秒→1.3 秒，继承设置异常自动回退旧路径）、导入对话框加 Legacy keyframe method 勾选框。两个补丁都经 git apply --check 验证可重放且产物与线上逐字节一致。**补丁未涉及 locator 相关代码**，所以插件更新后重放补丁修不了挂点姿势混用问题，只能靠导出前设 REST。
+
+全部 Python 脚本只用标准库，无额外依赖；路径常量在 脚本\_common.py 顶部（MOD_ROOT / VANILLA_ROOT）。注意 工具\ 整个目录在 .gitignore 第 20 行被忽略，工具下所有文件都不受 git 跟踪，删除前没有 git 回退点，必须走回收站。

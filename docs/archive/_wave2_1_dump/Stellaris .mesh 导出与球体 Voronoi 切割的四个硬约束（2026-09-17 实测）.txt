@@ -1,0 +1,16 @@
+NAME: Stellaris .mesh 导出与球体 Voronoi 切割的四个硬约束（2026-09-17 实测）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1469
+
+【通用】2026-09-17 做「把行星球切成 300 片实心碎块并蒙皮导出」时踩到的四条，以后改任何模型都会再遇到。
+
+原版行星球网格不是封闭流形，切分前必须先修。gfx/models/planets/planet_non_clouded.mesh 的 planet_geosphereShape 有 72 条开放边（极点区缺面，polesShape 是单独的 shape）。拿开放壳去逐平面切，现象是外表面面积 99.78% 完整、体积却只有 89%（12 片实测 330/370），很难猜。修法是用 bmesh.ops.remove_doubles(dist=1e-4)，72 条开放边就全部消掉，因为它是重复顶点造成的而不是真缺面，之后切分体积覆盖率 99.35%。
+
+迭代切割不能用 holes_fill 封口，要用 convex_hull。球是凸体、半空间也是凸体，交集仍是凸体，所以逐刀 bisect(clear_outer=True) 之后用 bmesh.ops.convex_hull(use_existing_faces=True) 封口在数学上就是本体，还能保住外表面的原 UV；holes_fill 在迭代切割下边缘环常常不闭合，会静默填错。另外每一刀都必须封口，不封口时碎片会退化成一张壳，下一刀可能整块被划到正侧而被 clear_outer 删空，300 片实测有 137 片变空。
+
+导出 .mesh 有三个坑。其一，n-gon 面会让导出直接失败，报 Tangent space can only be computed for tris/quads, aborting，来自插件 get_mesh_info 里的 mesh.calc_tangents，所以封口产生的多边形剖面必须先 bmesh.ops.triangulate。其二，导出默认会把场景里其它 mesh 一起打包，要显式 chk_selected=True，否则用户摆着的原球也会进文件，变成两个 shape 重叠渲染。其三，export_mesh 的参数表是 filepath、chk_mesh、chk_mesh_blendshape、chk_skel、chk_locs、chk_selected、chk_debug、chk_split_vtx、ddl_sort_vtx、chk_plain_txt，导出后必须用 read_pdx 核一遍 object 下到底有几个 shape。
+
+缩放不要落到恰好 0。缩放为 0 时 pose 矩阵退化，导出器逐帧从 pose_bone.matrix 反解四元数会得到垃圾值，实测出现 179.3 度每帧的假跳变（更早那版 65.6 度也是同一个根因）。改成最小 0.002（模型尺度 4.45 下相当于 0.009 单位，肉眼即消失）后，全文件 q 单帧最大降到 0.074 rad。附带两点：四元数写关键帧时仍要做符号对齐（dot 小于 0 就取负），旋转最好用解析共轭 q_rest.inverted() @ rot @ q_rest 而不是从矩阵提取。
+
+验收口径上，q 要自己用 2*acos(|dot(归一化q_f, q_{f-1})|) 逐骨逐帧算角度差。anim_report.py 的 q 单帧最大跳变指标与这个不等价，会误报：同一份数据它报 1.9995 而角度差只有 0.0223 rad。t 通道要核位移跨度大于 0，本次 21.3 到 35.1 单位，300 根骨全部有效。

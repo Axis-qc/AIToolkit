@@ -1,0 +1,22 @@
+NAME: Special Effects Beautification 护盾帝国色诊断实验（2026-09）
+TYPE: 项目进展
+IMPORTANCE: 2
+LEN: 2004
+
+【通用】Special Effects Beautification 护盾帝国色诊断实验（2026-09 实施，待实机验收）。目标：验证引擎会不会给护盾受击实体注入国家色 PrimaryColor。
+
+【做法】从原版 gfx/FX/pdxmesh.shader（SHA256 86F8566B...B148，121632 字节，无 BOM、纯 LF、4546 行）复制到 mod 的 Special Effects Beautification\gfx\FX\pdxmesh.shader（该目录原本为空），只做插入、removed=0、新增 17 行（122602 字节，SHA256 81BD45AB...94CD），无 BOM、纯 LF、大括号 738/738 配平、MainCode 与 Effect 数量与原版一致（33/351，未新增块）。
+
+【两处插入】一、NinthKind 常量缓冲（原第 148-159 行）末尾追加 #SGameShipConstants + float4 PrimaryColor + float vEmissiveRecolorCrunch。NinthKind 仅被护盾的三个 shader 使用（第 488 行顶点 + 1364/1402 行两个像素），船与行星用别的缓冲，所以影响面限于护盾。声明尺寸 28 寄存器、原本只用 8 个（WorldMatrix 4 + Erosion 1 + ObjectPos/vNumLoops 1 + ObjectDir/vTimePerLoop 1 + ObjectScale/vObjectTime 1），追加 2 个不会溢出。二、两个护盾像素 MainCode（PixelPdxMeshShieldFlipBook / PixelPdxMeshShieldUVStretch）的 return vColor; 前各插 7 行探针。
+
+【为何改这两个 MainCode 就够】全部 6 个护盾 Effect（PdxMeshShieldFlipBook / FlipBookSkinned / UVStrech / UVStrechSkinned 及 Shadow 变体）共用这两个像素 MainCode，所以探针自动覆盖 skinned 与非 skinned；且全盘 grep 证实这四个 Effect 名在全部 .gfx/.asset 文本里零外部引用（只有 .mesh 二进制绑两个非 skinned 版），改它们无连带影响。
+
+【为何必须新扩展而不能并用】扫描全文件 ConstantBuffer 证实：VFXConstants(1,28) 有 PrimaryColor 无 ObjectPos；NinthKind(1,28) 有 ObjectPos/ObjectScale/vObjectTime 无 PrimaryColor；两者以及所有 *Kind 全在寄存器槽 (1,28)，是互斥布局，不能同时绑定。所以要同时拿到国家色和椭球投影参数，只能扩展 NinthKind 或新建布局。
+
+【探针逻辑与判定】vExFed = saturate(PrimaryColor.a * 1000.0f)；vColor.rgb = lerp(float3(0,1,0), saturate(PrimaryColor.rgb*1.5+0.15), vExFed)。看到纯绿 = 引擎没喂国家色（PrimaryColor.a 为 0，方案落空）；看到提亮的国家色 = 喂了，方案可行。探针只改 RGB 不动 alpha，而护盾走 BlendStateAdditiveBlendNoAlpha（SourceBlend=SRC_ALPHA DestBlend=ONE WriteMask=RED|GREEN|BLUE），所以气泡形状与衰减完整保留。
+
+【验收要求】改 shader 后需实机跑并查 error.log 有无 Compile error / Failed adding pixel shader；若观感未变则可能是着色器缓存未失效（shadercache 约 20MB，位于我的文档\Paradox Interactive\Stellaris\shadercache），可用控制台 reloadfx pdxmesh.shader 或清缓存重试。
+
+【回退】直接删 Special Effects Beautification\gfx\FX\pdxmesh.shader 即恢复原版；原版文件一字未改。
+
+【后续（本次未做）】若诊断成功，成品版应把探针换成保亮度盖色 vColor.rgb *= lerp(float3(1,1,1), PrimaryColor.rgb, 0.8)，避免深色帝国把加色混合的护盾压得太暗。

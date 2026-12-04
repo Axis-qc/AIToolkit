@@ -1,0 +1,16 @@
+NAME: Stellaris 余烬战列舰（ember_battleship）移动特效实现链路
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2557
+
+【通用】原版余烬战列舰（ship_size = ember_battleship，星海危机「热寂/Infernals」DLC 余烬舰）的移动特效由三层叠加，均不在 ship_sizes 脚本里，而在 entity / particle / mesh 三层。
+
+一、船体实体层。common/ship_sizes/28_infernals_ships.txt 的 ember_battleship 块内没有 entity 字段，也没写 graphical_culture，靠命名约定解析到 gfx/models/ships/infernal_01/_infernal_01_crisis_entities.asset 里的 entity = ember_battleship_entity（pdxmesh = infernal_01_battleship_frame_mesh）。同款约定见 crisis_corvette → crisis_corvette_entity。该实体 default_state = idle，moving 状态写 animation = idle（即移动没有独立动画，位移由引擎插值，视觉反馈全靠粒子）。
+
+二、状态驱动粒子。ember_battleship_entity 在 idle 状态的 start_event 挂 infernal_ember_battleship_idle_effect，在 moving 状态挂 infernal_ember_battleship_move_effect，节点都是 part2（mid 段定位点），参数 keep_particle = yes trigger_once = yes。moving 状态同时播声音 aqu_ship_battleship_move。这是「移动特效」本体——引擎切换 ship 状态到 moving 时触发，离开 moving 时保留的粒子被回收。
+
+三、粒子定义。实体粒子名在 gfx/particles/_infernal_particles.gfx 注册（pdxparticle = { name = infernal_ember_battleship_move_effect type = infernal_ember_battleship_move_file }），真正的粒子参数在 gfx/particles/infernal_ember_battleship_move.asset。move 版含四组 subsystem：energy（plasma.dds 加法混合，box 发射器 box_emitter_x = { -5 20 }，velocity_yaw 0-180 全向喷散，life 2.5，size 10 配 shrink_2 收缩）、base（glow.dds，velocity_pitch = 90 且 alpha 仅 30，做大范围底光）、dots（glow_circle.dds，size 0.75 小亮点，rotation_speed = -100）、trails（emitter_type = point + trail = yes，贴图 lava_trail.dds，life 2 emission 4，靠 trail_fade 曲线渐隐，形成拖尾熔岩）。(三)组共用一个 force = turbulence（direction 0 1 0，local_force = yes，division 16，amount 3.75）制造火焰紊流翻腾。颜色统一用 x = { 255,R,variation 10 } y = { 150,G 10 } z = { 255,B,variation_2 10 }，即固定偏黄橙的基色加系统时间驱动的 fluctuation 动画（variation 周期 5 秒 ADD 0-50，variation_2 周期 6 秒 ADD -30~10）。idle 版结构相同，差异是 emission 5 对 10、life 4 对 2.5、size 12 对 10、盒发射器多一维 box_emitter_z = { 0 5 }，且没有 trails 子系统——静止时只是缓慢冒火星，不拖尾。
+
+四、常驻熔岩外观（与移动无关但同属视觉）。_infernal_01_crisis_entities.asset 里另有三个 VFX 实体 infernal_01_ember_battleship_bow/mid/stern_effect_entity，pdxmesh 指向 gfx/models/effects/infernal/infernal_effects.gfx 里的 infernal_ember_battleship_*_effect_mesh，meshsettings 统一 texture_diffuse = infernal_ember_ship.dds + shader = PdxMeshAlphaAdditiveAnimateUV，实体 game_data 写 shader_type = VFX、bloom_factor = 1.0、uv_animation_speed = 0.6、uv_animation_direction = { .2 1.0 }。三个实体由 ember_battleship_entity 通过 attach = { part1/part2/part3 } 挂上，UV 滚动让船壳呈现流动熔岩。
+
+五、推进器尾焰走的是通用机制，与余烬无关：ember_battleship 的 section_slots 指向 EMBER_BATTLESHIP_* 分段模板，模板 entity 是常规的 infernal_01_battleship_bow/mid/stern_*_entity，其 stern 实体在 engine_custom_01~05 定位点按 idle/moving 切换 infernal_01_ship_exhaust_covered_idle/move_*_effect。

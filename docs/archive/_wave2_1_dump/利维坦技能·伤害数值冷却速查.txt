@@ -1,0 +1,26 @@
+NAME: 利维坦技能·伤害数值冷却速查
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2853
+
+【通用】利维坦技能改造·直伤/数值/冷却写法速查，全部来自工坊 mod 原句。
+
+直伤：damage_ship = { amount = <数值或 value:> attacker = <作用域> } 击杀归功 attacker；reduce_hp / reduce_hp_percent 不计归属；AOE = solar_system every_fleet_in_system（limit 可按 orbit = { is_planet = event_target:X } 或 owner 敌对筛）every_owned_ship damage_ship（Ancient Cache of Technologies，1419304439，events/acot_stellarite_events.txt 分档 15000/30000）。武器组件 on_hit 里也可直接 damage_ship 加 create_ambient_object（ACOT common/component_templates/acot_0_components_precursors_herculean.txt）。
+
+参数化伤害库模板（缤纷多彩の银河，2748029219，common/scripted_effects/CG_raid_effects.txt，this = fleet，boss 用 has_fleet_flag 区分）：AOE = every_fleet_in_system（NOT boss旗）every_owned_ship reduce_hp_percent = $percentage_damage|0$ reduce_hp = $static_damage|0$；单体换 random_fleet_in_system 加 random_owned_ship；分摊 = 总额 divide_variable 按 prev.ship_count 摊；点名 = random_owned_ship set_ship_flag 后 wait $windup$ 再全队吃伤；动画 create_ambient_object type = $proj_type$，结束按 is_ambient_object_type 清理。头注：percent 按当前血量计；临时舰队用完 delete_fleet = this。
+
+数值随等级缩放加封顶：script_value 里 mult = modifier:ship_weapon_damage 折算修正、mult = value:等级系数、max = value:{ base = 0 add = trigger:has_hp subtract = 2 floor = yes } 防秒杀（Rozen Maiden suigintou Leader Pack，2776070504，common/script_values/roz_script_values.txt）；调用形式 value:名|参数|值|。
+
+冷却动态化：scripted_action cooldown = from.value:<script_value> 直接吃动态值，可随等级缩短（Ancient Empire 2.2，2389589691，ag_aura_battleship_super_jumpdrive）；技能内冷却旗 set_timed_fleet_flag / set_timed_country_flag 加 possible 里 NOT has_flag 检查；冷却 modifier 版 remove_modifier 后 add_modifier = { modifier = XX days = -1 multiplier = 变量 }（小狐狸的底层框架，3243731913，time_framework_scripted_effects.txt）。
+
+script_value 参数化模板：名 = { base = $BASE|1$ add = modifier:$MOD$ [[MULT] multiply = $MULT$ ] min = $MIN|0$ [[MAX] max = $MAX$ ] }（小狐狸的底层框架 common/script_values/time_framework_script_values.txt）；本队等级化两级拆分定式另见实体「利维坦技能组数值等级化（2026-09-29）」。
+
+动态修正乘除：export_modifier_to_variable = { modifier = $modifier$ variable = X } 加减乘除后 add_modifier = { modifier = ge_basic_$modifier$ multiplier = X days = N }，依赖成对命名修正（Rozen common/scripted_effects/ge_effects.txt ge_ship_modifier_intercepting）。
+
+持续型：set_timed_ship_flag 的 days 直接吃变量（如等级加20），ship_event days = 1 自递归施效，flag 过期自停（Rozen ge_leader_skills.txt 吸血链）。
+
+维修循环：every_owned_ship limit is_damaged = yes → repair_ship = yes，set_timed_fleet_flag 当冷却旗，fleet_event days = 5 自递归且 trigger is_in_combat = yes（缤纷多彩 CG_crisis_events.txt 世界树）。
+
+全局战斗节奏修正：every_country = { skip_human_interface_modifier = yes NOT has_modifier 时逐个 remove_modifier 旧档再 add_modifier = { modifier = XX days = -1 } }；政策开关每档 has_policy_flag 对应一个效果事件，全部同时挂 on_game_start_country 与 on_yearly_pulse_country（Amazing Space Battles，1878473679）。
+
+实力自适应规模：any_country OR fleet_power > 阈值 / federation fleet_power > 阈值 多档判定决定 while count 造船数量（Nirvana Empire add_nirvana_empire_fleet，str_scripted_effects.txt）。

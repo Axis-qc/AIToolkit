@@ -1,0 +1,6 @@
+NAME: Stellaris mod 冲突检查工具（C:\StellarisMod\工具\mod冲突检查）
+TYPE: 文件
+IMPORTANCE: 2
+LEN: 302
+
+【DSH】【本机】Stellaris mod 覆盖检查器（旧目录名条目，实际位于 C:\StellarisMod\modtest\）总览，拆分见：Stellaris mod 冲突检查工具工坊物品根；Stellaris mod 冲突检查工具目录结构；Stellaris mod 检查器界面与三类互抢挂树；Stellaris mod 检查器交互与删除功能；Stellaris mod 检查器扫描核心五层；Stellaris mod 检查器测试与报告回归锚；Stellaris mod 检查器已知坑；Stellaris mod 检查器分发形态；Stellaris mod 检查器 2026-09-29 止状态。

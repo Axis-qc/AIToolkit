@@ -1,0 +1,22 @@
+NAME: Stellaris 4.5 政策系统改动（git 实测）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2545
+
+【本机】【DSH】2026-09-22 用本体 git 仓库精确 diff（4.4.5 eabfc7e → 4.5.0 工作树）核实了 4.5 政策系统改动。这是首次有可靠中间基线的对照，结论优先于此前基于 4.3.7 的推断。
+
+【分类机制已坐实】新增文件 common/policy_categories/00_policy_categories.txt（1193 字节），定义五个分类：military/diplomacy/economy/research/society，另有 uncategorized 兜底。文件头注释明确：分类只是 Policies 界面上的 cosmetic groupings（可折叠表头与分类弹窗），不携带任何 gameplay effect；每个分类可设 icon 字段，且图标必须写在 icon 字段里、不能烘进本地化名称，因为界面按本地化名排序。政策用组内 `category = <key>` 归类，或用 `category = { <key> <key> }` 同时归入多个，无 category 的政策（文件明写 including unmaintained mods）落入 uncategorized。
+
+【组级 category 统计】00_policies.txt 共 41 组：society 12、military 8、economy 8、diplomacy 7、research 5、diplomacy+military（war_philosophy 多分类）1。注意：统计必须只取组级（缩进一级紧跟组名）的 category，否则会把 relative_power 内部的 `category = fleet` 误计入。
+
+【新增 6 个政策组】00_policies.txt 新增 5 组：weapon_preference、fleet_doctrine、defense_preference、starbase_weapon_preference、starbase_defense_preference；另有全新文件 06_policies_defense_platforms.txt（defense_platform_protocols）。政策组数 36→41（00_policies.txt），政策文件数 6→7。
+
+【新组依赖的新效果】set_ai_weapon_preference / clear_ai_weapon_preference、set_ai_ship_roles / clear_ai_ship_roles、set_ai_starbase_weapon_preference / clear_ai_starbase_weapon_preference、set_ai_armor_ratio / set_ai_shields_ratio 及其 starbase 版本、refresh_auto_generated_ship_designs、rebuild_owned_starbase_designs。配套新增 common/inline_scripts/ai/ 下权重脚本：weapon_preference_weight、weapon_preference_composition_weight、armor_preference_weight、shield_preference_weight、hull_preference_weight、damage_reduction_preference_weight、doctrine_composition_weight、ship_role_preference_weight、stealth_fleet_roles。新增 trigger：is_preferred_weapons、is_flight_schools_empire。
+
+【本地化】新增 policy_category_* 与 _desc、POLICY_CATEGORY_CHANGEABLE_ALL/SOME/NONE、POLICY_CATEGORY_EXPAND_CTA、POLICIES_COLLAPSE_ALL、policy_auto_design_refresh_notice，以及 FLEET_MANAGER_VIEW_POLICIES_BREACH 与 TECH_POLICIES_BREACH。
+
+【界面】新增 interface/category_policies_view.gui（含 category_policy_entry / category_policy_option_entry，带 can_change 指示灯、expand_icon、selected_option_name）。
+
+【其他政策改动】01_policies_machine_age.txt 的 cyberization_standards 新增 potential = { is_gestalt = no }、potential 多出 has_country_flag = cyber_hive_standards，并删掉三处 convert_from_limited_cybernetic_effect（有限赛博改造不再转换人口）；04_policies_shroud.txt 的 song_of_luxury 拆为 song_of_luxury / song_of_luxury_gestalt（原名被格式塔版占用）。
+
+【对 mod 的影响】PLAY/common/policies 下两个自建组无 category，会落入 uncategorized（文件明写不维护的 mod 也走此分支），不影响功能。PLAY 引用的原版 flag ai_outlawed、resettlement_allowed、pre_sapients_protect/purge 在 4.5 仍有效。PLAY.mod 的 supported_version 仍为 v4.4.*，在 4.5 下可能被启动器标记。

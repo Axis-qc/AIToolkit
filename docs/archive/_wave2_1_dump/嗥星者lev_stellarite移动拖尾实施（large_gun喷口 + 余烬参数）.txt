@@ -1,0 +1,20 @@
+NAME: 嗥星者lev_stellarite移动拖尾实施（large_gun喷口 + 余烬参数）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1766
+
+【通用】给 mod 嗥星者英雄舰（lev_stellarite，stellaris_godie）加移动拖尾，2026-10-02 实施，实机验收通过（用户确认效果不错）。当日迭代三轮：第四组改纯圆粒子，后又提高大粒子密度。
+
+【目标结构】lev_stellarite 是两段式：common/ship_sizes/lev_ship_sizes.txt 里 entity = "lev_stellarite_entity"，而该实体只是 pdxmesh = locator_mesh 的空定位点网格，只有 part1；可见模型与所有状态机在区段实体 lev_stellarite_section_entity（pdxmesh = lev_stellarite_mesh）。因此任何船身粒子必须挂在区段实体上。
+
+【挂点】stellarite.mesh 内可用定位器：body_locator、core_location、back_mouth、front_mouth_top/bottom/left/right、xl_gun_01、large_gun_01 至 large_gun_08。无专用尾部/引擎挂点，拖尾挂 large_gun_01~08 共八个喷口点（用户确认这八个就是喷口）。
+
+【三处改动】gfx/particles/lev_stellarite_move_trail.asset（粒子本体，四组 subsystem：energy 用 plasma.dds、base 用 glow.dds 且 alpha 30、dots 用 glow_circle.dds、第四组用 point 发射器 + glow_circle.dds，四组均 local_space = no，共用 force turbulence）；gfx/particles/lev_stellarite_particles.gfx 注册 pdxparticle = { name = lev_stellarite_move_trail_effect type = lev_stellarite_move_trail_file scale = 1.0 }；lev_stellarite.asset 的 moving 与 combat_moving 两个状态各加 8 行 event 挂八个喷口（共 18 行纯新增）。moving 与 combat_moving 必须都加，否则进入战斗后拖尾消失。
+
+【当前数值（2026-10-02 密度提高后）】energy：max_amount 180 / emission 30 / size { 4,shrink_2 1.5 }；base：max_amount 90 / emission 30 / size { 8 1 }；dots：max_amount 50 / emission 20 / size { 0.3 0.15 }；第四组 trails：max_amount 9 / emission 4 / size { 2,shrink_2 1.5 }。前两组（大粒子）从原 60/10 与 30/10 提高三倍以满足用户「大粒子密度提高」的要求；dots 与第四组未动。
+
+【颜色】橙金熔岩：x 255、y 170、z 60（y/z 带 variation 抖动，z 压到 60 才不发白），配同一套 variation/variation_2 系统时间抖动。
+
+【★重要教训：第四组不要用 trail = yes】曾照余烬原样用 lava_trail.dds + trail = yes，用户反馈贴图突兀；换 glow_circle.dds + trail = yes 后用户截图显示一排排金色空心椭圆——因为 glow_circle.dds 贴图本身是圆环（中心镂空），trail = yes 沿速度方向拉伸后变成空心胶囊。结论：trail = yes 只适合中心实心的贴图（如 glow.dds）；要条带感应换实心贴图，而不是用带镂空的圆形贴图。最终定为 trail = no 的普通粒子。
+
+【遗留】trail_fade 动画在当前配置下无子系统引用（第四组用 shrink_2），留在文件里不影响运行。

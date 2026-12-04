@@ -29,15 +29,10 @@ backend/scripts/
 backend/_backup_*
 backend/tests/
 
-# ── 本地产物（知识实体导出、沙箱 ACL 诊断报告）──
-_wave2_1_dump/
+# ── 本地产物 ──
+# 知识实体导出已归档到 docs/archive/_wave2_1_dump/（该路径不再需要单独忽略：
+# docs/ 受 git 跟踪，归档件按普通文件一并入库）。
 backend/_acl_reports/
 
 # ── 根目录杂项 ──
 memory.jsonl
-opencode.json
-skills-lock.json
-particle_wallpaper.html
-package.json
-package-lock.json
-_check_mount.py

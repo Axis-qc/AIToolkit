@@ -1,0 +1,18 @@
+NAME: Stellaris 同 key 覆盖：文件名字符序与目录语义（与加载顺序独立）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1517
+
+【DSH】Stellaris 同 key 覆盖的胜负由「文件名字符序 + 目录语义」决定，与 mod 加载顺序彼此独立（2026-09-23 在本机 100 mod 播放集实测 + error.log 对账）。
+
+两套独立优先级：① mod 加载顺序（dlc_load.json 的 enabled_mods，靠后者胜）只管**同相对路径整文件替换**；② 文件名字符 ASCII 顺序决定**不同文件名注册同一具名 key** 时谁生效。实测存在 309 例「加载更靠后的 mod 仅因文件名排序靠前/靠后而输给加载更靠前的 mod」，即该 mod 的定义根本没生效。
+
+★ 关键：**原版也参与第②条比较**，且加载顺序最靠前、优先级最低。mod 排在播放集很靠后也可能因文件名排序输给原版的同名文件，这是「加了 mod 没生效」的常见原因。
+
+目录语义（工具内判定表，已与 error.log 对账 11/11 命中、0 不符）：FIOS 靠前者胜 = scripted_variables / scripted_loc / ship_behaviors / solar_system_initializers / special_projects / start_screen_messages；LIOS 靠后者胜 = defines / scripted_effects / scripted_triggers / script_values / technology / ship_sizes / buildings / megastructures / economic_categories / starbase_* / policies / edicts 等多数目录；合并不覆盖 = on_actions；整份替换改名无效 = component_templates / strategic_resources / traits / terraform；未验证 = decisions / diplo_phrases / districts / global_ship_designs / section_templates 等。
+
+实例：@AOW_var_mega_a_star 在 mod 51 (! Age of Wonder) 的 aow_var_stars.txt = 1.5，在 mod 53 (KDC Story Pack) 的 zzz_gray_placeholder_variables.txt = 1；scripted_variables 是 FIOS 且 'a'<'z'，故排在 53 位的 mod 输，实际生效 1.5。
+
+key 提取的三个坑：① 容器包裹目录真 key 在内层——scripted_loc 取 defined_text 内的 name，ship_behaviors 取 ship_behavior 内的 name，special_projects/section_templates/component_sets 取容器内 key，ambient_objects/global_ship_designs 取容器内 name；② defines 是二级 GROUP={KEY=value}，scripted_variables 是 @变量名；③ 必须排除 and/or/ai_weight/potential 等结构关键字，否则误报。
+
+工具：C:\StellarisMod\工具\mod冲突检查\（mod_conflict_check.py 的「同 key 覆盖」页签）。

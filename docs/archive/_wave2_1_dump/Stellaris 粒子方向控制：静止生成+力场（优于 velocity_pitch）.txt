@@ -1,0 +1,30 @@
+NAME: Stellaris 粒子方向控制：静止生成+力场（优于 velocity_pitch）
+TYPE: 技术知识点
+IMPORTANCE: 7
+LEN: 2047
+
+【DSH】群星粒子特效里「让粒子朝某个确定方向飞」的做法（游戏目录 G:\SteamLibrary\steamapps\common\Stellaris）。2026-09-14 噬天巨兽吃星球特效反复实机迭代后定稿，方向错了五轮。
+
+【一、★核心：方向靠 force 的 direction，不要靠 velocity_pitch】
+velocity_pitch 实测：`{90 10}` = 水平盘（90 = 水平）；`{180 8}` = 绕星球乱散；`{80 100}` = 80±100 全方向乱飞。而行星打击特效里「朝飞船」是水**平面内**的方向，用 pitch+yaw 表达极难写对。
+改用 `force={ type="planar" name="upforce" direction={ 0 0 -1 } }`，direction 无歧义。
+
+【二、★★planet_hit_entity 局部坐标（2026-09-14 用户实机验证，之前写错过两次）】
+   **+X = 高度向下（朝星球内部）** —— 发射位置用 `position={ x=24 }`（约一个星球半径），用户实测可用
+   **-Z = 朝飞船**（巨兽在星球上方，所以 -Z 就是朝嘴部）—— 上升力场 direction={ 0 0 -1 }，实机表现为粒子确实升向嘴部
+   坑 1：写 `position={ z=18 }` 想「往下压」，实际只是整体横向平移，叫生球偏到一边。
+   坑 2：曾把 Y 误当垂直轴、写 `position={ y=-24 }`，是错的（之前根据用户一句「y 是垂直轴」的推测就下了结论，不该）。
+   另：子系统里的 `position` 必须用具名分量 `x=/y=/z=`；空格三元组是 force 块的 `position` 专用写法（写在子系统里会报语法错）。
+
+【三、★force 必须在子系统里引用】只定义 `force={ name="upforce" ... }` 而不写 `force=upforce` = 毫无作用（实机表现：粒子完全静止不动）。逗号分隔可引用多个：`force=upforce,vortex`。原版模式：assimilate 的 streaks_surface 写 force=upforce；deluge 的 hexagon_pulsating 写 force=gravity；desolation_core 写 force=vortex,rotate,push。反例：shatter_planet_laser_hit_effect 结尾的 force0 **零引用**，是死块，别当原版做法照抄。
+
+【四、推荐配方（planet_hit_entity 星球侧）】
+子系统：`emitter_type="sphere"` + `sphere_emitter_radius={ 24 8 }`；`velocity=0.000`（不给初速度；也不要写 velocity_pitch/velocity_yaw）；`position={ x=24 }`；`force=upforce,vortex`。
+力场：`upforce`(planar, direction={ 0 0 -1 }, amount=20) 管上升；`vortex`(direction={ 0 0 -1 }, amount=1) 管螺旋。
+★ vortex 的 `direction` 是**涡旋轴**（不是推力方向），必须与上升方向一致，否则粒子被甩到一边。原版风暴 direction={ 0 1 0 }（绕垂直轴）、amount 0.55；星球/恒星级 4。
+
+【五、调参】匀加速无初速度：距离 = 1/2 × 加速度 × life²，加速度 ∝ amount ⇒ **距离与 amount 成正比**。amount 绝对量级原版无文档（division=16 含义不明，但原版所有 force 块都是 16），20 是估的中间值，不够就乘。
+粒子数量靠各子系统 `emission`（每秒发射）+ `max_amount`（同屏上限），**存活数 ≈ emission × life**，life 一改 max_amount 要跟着改。
+量级参照：星球半径约 25-35 局部单位（deluge 的 dust `{35 15}`、rocks `{25 25}`；assimilate 的 streaks_surface 用 27），嘴到星球约 200 局部单位。
+
+【六、绝对不要用 trail=yes】会沿速度方向把贴图拉长成细线（实测踩过）。原版全库仅 19 处用它，1 个在 childsystem 里配 trail.dds；原版所有星球级特效（shatter/deluge/assimilate/star_eater）都是 trail=no。

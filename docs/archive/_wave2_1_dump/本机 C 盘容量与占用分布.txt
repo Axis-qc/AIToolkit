@@ -1,0 +1,16 @@
+NAME: 本机 C 盘容量与占用分布
+TYPE: 环境事实
+IMPORTANCE: 6
+LEN: 2186
+
+【本机】C 盘总量 259.97 GB。2026-09-22 清理后已用 234 GB、可用 25.97 GB（清理前为已用 240.65 / 可用 19.33，同日先删了 WebStorm 旧版与 4 个安装包到回收站，再清空 C、F 两盘回收站，C 释放 6.45 GB、F 释放 4.94 GB）。C 盘根下不存在 pagefile.sys 与 hiberfil.sys，仅有 swapfile.sys 0.25 GB，页面文件不在 C 盘。真正的用户配置目录是 C:\Users\hp；C:\Users\Kzaumi 是另一个几乎全空的配置（AppData 仅 1.4 MB），排查占用时容易误判成 Users 为空。
+
+【重要口径】C:\Users\hp 按跟随符号链接统计得 114.32 GB，但这会把他盘数据算进 C 盘，虚高。其中 C:\Users\hp\AppData\Local\JetBrains 实为指向 F:\C\JetBrains 的符号链接（约 9.95 GB 在 F 盘）、C:\Users\hp\AppData\Roaming\.minecraft 指向 E:\C\.minecraft（5.38 GB 在 E 盘），扣除后 hp 在 C 盘上的真实占用约 107.89 GB。扫 C 盘占用时必须加 robocopy 的 /XJD 或先看 LinkType，不能只看大小；在 hp 内删文件时回收站条目会落到目标盘（F/E）而非 C，核对应同时看两个盘的 $I 条目数。删去 WebStorm 两块后，robocopy 实测 Users\hp 为 107.89 GB。
+
+占用大头依次为 Users\hp 约 107.89 GB、Windows 50.65 GB（WinSxS 19.93、System32 13.15、Installer 6.71、assembly 4.56）、Program Files 20.20 GB、Program Files (x86) 17.91 GB、ProgramData 13.35 GB、C:\应用 4.83 GB。非管理员会话下 WindowsApps、System Volume Information、Windows\Temp、系统回收站、卷影副本无法统计，这是顶层合计约 226 GB 与已用 240 GB 之间存在缺口的原因。
+
+hp 内二级占用（2026-09-22 实测，含跟随链接口径）：AppData 70.28 GB（Local 约 35、Roaming 约 30、LocalLow 4.45）、Documents 11.64、.vscode 4.62、.local 4.28、Downloads 3、.cache 2.76、.workbuddy 2.76、.nuget 2.69、.bun 1.98、.gradle 1.56、.jdks 1.13、.cherrystudio 1.09、.lmstudio 0.88、.codex 0.76、.docker 0.65、.cursor 0.59、.m2 0.41、.dsh 0.31。
+
+已清理项（2026-09-22，已清空回收站不可恢复）：WebStorm 2025.2 与 2026.1 的 Local+Roaming 配置目录、Downloads 下 WebStorm-2026.2.1.exe / Docker Desktop Installer.exe / WorkBuddy / Clash.Verge 四个安装包。当前在用 WebStorm 为 2026.2.1（装在 E:\webstorm），配置目录 WebStorm2026.2 完好；已装 JetBrains 产品：WebStorm 2026.2.1、CLion 2024.1.4、IntelliJ IDEA 2023.3.2、PyCharm CE 2022.2.3。
+
+后续可回收的大块（均为跟随链接口径）：.minecraft 5.38（实际在 E 盘）、Roaming\Code 4.55（workspaceStorage 2.31 + globalStorage 1.29）、Roaming\webcast_mate 3.69、Local\NVIDIA\DXCache 3.35、Local\Microsoft\Edge 3.2、Local\Programs\DockerDesktop 3.28 加 docker_data.vhdx 1.55、单文件 .local\share\opencode\opencode.db 3.00、LocalLow\Colossal Order 2.75、Documents\Paradox Interactive 6.96（Stellaris 3.09、Victoria 3 2.96）、Roaming\CherryStudio 1.96 加 .cherrystudio 1.09、Local\sins2 1.40、Local\Larian Studios 1.01、.nuget\packages 2.69、.bun\install 1.98、.gradle\daemon 1.08。日常操作以 hp 为准。

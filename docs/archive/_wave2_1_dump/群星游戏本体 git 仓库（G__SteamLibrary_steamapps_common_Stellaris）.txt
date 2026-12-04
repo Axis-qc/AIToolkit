@@ -1,0 +1,30 @@
+NAME: 群星游戏本体 git 仓库（G:\SteamLibrary\steamapps\common\Stellaris）
+TYPE: Environment
+IMPORTANCE: 2
+LEN: 2352
+
+【本机】【DSH】群星游戏本体目录 G:\SteamLibrary\steamapps\common\Stellaris 是一个纯本地 git 仓库（无远端），用于按版本追踪游戏脚本变化。
+
+【用途与用法】每个游戏版本提交一次快照，之后用 `git -C <本体目录> diff <旧提交> <新提交> -- <路径>` 看变化。这是调查“原版某版本改了什么”的首选手段，比对照 wiki 或旧文件副本可靠得多（wiki 的 Patch_4.5 页为空）。
+
+【提交历史】815bac5 = v4.5.0（Cygnus 8697），2026-09-22；8a27053 = chore 精简追踪范围；eabfc7e = v4.4.5（Pegasus 2f57），2026-09-22，含 4.4 Nomads 内容；7bb4bd7 = v4.3.7 基线，2026-06-11，为首次提交。
+
+【已实测有效的 diff 命令】`git diff 7bb4bd7 eabfc7e -- common/policies`（得出 4.3.7→4.4.5 政策改动）；`git diff 8a27053 -- common/policies`（得出 4.4.5→4.5.0 政策组 36→41）。
+
+【追踪范围（2026-09-22 定案）】只追踪游戏脚本/数据，约 4899 个文件、200MB，全部为纯文本（实测二进制探测含 NUL 字节数为 0）。目录：localisation/ 2320、common/ 2020、interface/ 320、events/ 170、dlc/ 34（仅 .dlc 文本定义）、prescripted_countries/ 20、map/ 7、根目录 5（含 .gitignore）、dlc_metadata/ 2、unchecked_defines/ 1。
+
+【已移出追踪（保留磁盘文件）】dlc/*/thumbnail.png 35 个、dlc/dlc005_novel 的 pdf/mobi/epub、licenses/ 30 个、*.ods 2 个（武器组件设计用电子表格，同目录 99_README_WEAPON_COMPONENTS_STAT_DOCS.txt 写明游戏读 .csv 不读 .ods）、dlc/**/*.zip 33 个。
+
+【为什么 .mesh/.anim/.exe 本来就不在追踪里】2968 个 .mesh 与 2698 个 .anim 全部位于 gfx/ 下，被整目录规则排除；3 个 .exe 被 *.exe 排除。新增模型/贴图/二进制时因此不会污染历史，无需额外处理。
+
+【.gitignore 结构】UTF-8 无 BOM（首字节 35 32 61 即 '# ='）。含二进制扩展名段（dll/exe/png/jpg/dds/tga/ogg/wav/mesh/anim/zip/ods/pdf/mobi/epub 等）、资源目录段（gfx、flags、fonts、sound、music 等）、licenses/、*.sha、manifest.json、.claude/、dlc/**/*.zip。注意 gitignore 的 `*` 不跨目录，dlc 的 zip 在子目录下必须写 `dlc/**/*.zip`。
+
+【.git 体积】曾有 8.6GB 不可达 loose object（早期 git add 大文件后废弃残留，不在 4.3.7 提交可达集内）。2026-09-22 执行 git gc --prune=now 后由 9905MB 降至约 1100MB，多次提交后现为约 1193MB，fsck 无错。若日后再膨胀，先 `git count-objects -vH` 看 garbage 与 loose 数。
+
+【沙箱限制】所有写操作（git add/commit/rm/gc）均需一次性提权 danger-full-access，否则报 .git/index.lock Permission denied；只读操作（status/diff/log/show/cat-file/ls-files）不需要。这与 io_pdx_mesh 仓库的情况一致。
+
+【提交信息编码】仓库设了 i18n.commitEncoding=utf-8 与 i18n.logOutputEncoding=utf-8，中文提交信息需经文件（git commit -F）传入，避免 PowerShell 控制台编码破坏中文。
+
+【已弃用技巧】逐文件循环 `git check-ignore` 判断忽略状态在 4899 文件规模下会超时（>120s），应改用 `git ls-files -i -c --exclude-standard` 列出“已跟踪且被忽略”的文件。
+
+【已知误报】密钥扫描时 localisation/german/name_lists/name_list_AVI2_l_german.yml 的 "Tiqisk-Sternensteuerfeder" 会命中 sk- 模式（德语舰名）；本地化文本里的 PASSWORD / secret 字样（如 MP_COUNTRY_SETTINGS_COOP_PASSWORD、site_dark_secret、INTEL_INFO_diplomatic_pacts_secret）会命中宽松的 password:/secret: 模式，均非凭据；判据是这些文件里高置信度模式（sk- 长串、ghp_、AKIA、BEGIN PRIVATE KEY、URI 凭据）为 0 命中。

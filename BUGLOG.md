@@ -224,3 +224,55 @@ const maxDistance = config.linkDistance * 4
 **原因：** `addMessage` 中 `messages.value.push(msg)` 后返回原始 `msg`（非 reactive proxy）。后续 `assistantMsg.content +=` 直接修改 raw 对象，Vue Proxy 感知不到。直到其他 reactive 属性变化（如 `isStreaming`）触发全量重渲染。
 
 **修复：** 返回 `messages.value[messages.value.length - 1]`，取数组中的 reactive proxy。遵循数据流原则：中间层只转发，不从 reactive 容器取出 raw 引用再操作。
+
+---
+
+## 13. 模板 `ref` 不能绑定到普通 `let` 变量
+
+**现象：** 三维图谱改为用 DOM 元素渲染标签后，标签一个都不显示，页面其余部分工作正常。
+
+**原因：** 标签容器的声明写成了 `let labelRoot: HTMLDivElement | null = null`，模板里是 `ref="labelRoot"`。Vue 的模板 ref 只会填充响应式 ref 对象（`ref()` 或 `reactive()` 的引用），普通裸变量不会被赋值，于是容器永远是 `null`，写入逻辑在第一次判空就返回了。
+
+**修复：** 声明为 `const labelRoot = ref<HTMLDivElement | null>(null)`，使用时取 `labelRoot.value`。判定标准：模板里带 `ref="x"` 的变量，在脚本里必须是 `ref()`，不能是 `let` 或 `const` 裸变量。
+
+---
+
+## 14. three.js 投影时不要覆盖待投影的临时向量
+
+**现象：** 标签位置与鼠标拾取结果整体偏移，且偏移随相机角度变化。
+
+**原因：** 计算节点在相机空间的深度时写了 `tmpVec.set(...).applyMatrix4(camera.matrixWorldInverse).z`，把 `tmpVec` 原地改成了相机空间坐标，随后又对它调用 `.project(camera)`。投影要求传入的是世界坐标，于是被多应用了一次变换。
+
+**修复：** 用两个独立向量，一个只算相机空间深度，另一个保留世界坐标去投影：
+
+```ts
+this.tmpVec2.set(node.x, node.y, node.z).applyMatrix4(inverse)
+const cameraZ = this.tmpVec2.z
+this.tmpVec.set(node.x, node.y, node.z).project(this.camera)
+```
+
+---
+
+## 15. 每帧调用 `measureText` 会吃掉标签预算
+
+**现象：** 三维图谱节点数到几千后，即使布局已收敛、帧率仍上不去。
+
+**原因：** 计算标签宽度时每帧对每个可见节点调用 `ctx.measureText`。文字内容基本不变，却每帧重测数千次，远贵于渲染本身。
+
+**修复：** 按文本内容缓存宽度，命中直接返回。名称不变的场景下每个文本只测量一次。
+
+---
+
+## 16. npm 全局缓存目录无写权限导致装包失败
+
+**现象：** `npm install three` 报 `EPERM: operation not permitted, open 'C:\Users\<用户>\AppData\Local\npm-cache\_cacache\tmp\...'`。
+
+**原因：** npm 默认缓存位于用户目录，当前进程对该目录没有写权限。
+
+**修复：** 把缓存目录指到工作区内再安装：
+
+```powershell
+$env:npm_config_cache='G:\games\AIToolkit\.tmp_npm_cache'
+cmd /c "npm install three @types/three"
+```
+

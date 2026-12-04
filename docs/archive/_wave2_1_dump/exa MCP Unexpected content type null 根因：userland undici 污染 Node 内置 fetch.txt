@@ -1,0 +1,20 @@
+NAME: exa MCP Unexpected content type null 根因：userland undici 污染 Node 内置 fetch
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2472
+
+【DSH】2026-09-23 复查发现：exa MCP 四个工具已全部失效，任何调用都报 Streamable HTTP error: Unexpected content type: null（这修正了同实体图谱里 15:10 的「全部可用」结论）。
+
+根因是 userland undici 8.11.0 污染了 Node 内置 fetch。DSH 的 node_modules 里装了 undici@8.11.0（由 @deepseek-ai/dsh-http-proxy 与 dsh-web-fetch-http 引入）。Node 22.19.0 自带的 undici 是 6.21.2，两者靠 legacy 共享槽位 Symbol.for('undici.globalDispatcher.1') 交互。userland undici 8 在被 require/import 的那一刻就把自己的 Dispatcher1Wrapper 写进该槽位（实测加载前槽位为 undefined，加载后为 Dispatcher1Wrapper），而 Node 内置 fetch 仍按 6.x 的预期去读这个槽位，于是 https 响应对象里的 headers 被清空。这正式 dsh-http-proxy 自家 README 引 corepack#834 警告过的跨版本耦合断裂。
+
+触发条件与判定：坏掉的是 globalThis.fetch 发起的 https 请求，http 不受影响。隔离实测验：加载 undici 前，http example.com headers=11、https example.com headers=11，均正常；仅 require('undici') 后，http example.com 仍 headers=11，而 https example.com 变成 headers=0、content-type=null。状态码仍是 200，所以错误很隐蔽。http 远程与 http loopback（如知识图谱 8 个头部、WebStorm 4 个）全部幸免。
+
+发生时序（这解释了「为什么当时测能用、后来不能用」）：不是启动即坏。dsh-http-proxy 只在有代理策略时才 import undici，无代理早退，不加载；真正把 userland undici 拉进进程的是内置 web_fetch，它走 dsh-web-fetch-http（lib/index.js 第 154、193 行的 await import("undici")）。同一进程内实测：全新进程调 exa 成功（tools=4）；require('undici') 后再调同一端点，立刻变成 Unexpected content type: null。所以规律是「用过一次内置 web_fetch 之后，该进程内 exa 就持续失效，直到重启 DSH」。刚重启的会话里先测 exa 会得到全通的结果。
+
+表现到 MCP 上的链路：@deepseek-ai/dsh-mcp-client 的 streamable-http 传输构造时只传了 requestInit.headers、没有传 fetch，因此走 globalThis.fetch（src: lib/index.js 第 48 行）。拿到 headers=0 的响应后，SDK 在 streamableHttp.js 第 386 行解析出 responseMediaType 为 null，落入第 406 行抛 Unexpected content type: null。
+
+为什么只有 exa 坏（关键概念）：MCP 的客户端一律跑在 DSH 主进程里（只有 stdio 型服务器如 blender 是子进程，远程与 loopback 的服务器在别处，但客户端在本进程）。因此本进程内 globalThis.fetch 被污染，所有走 globalThis.fetch 的 https MCP 都会中招。知识图谱与 WebStorm 是 http loopback，不受影响；web_fetch 一直能用是因为 dsh-web-fetch-http 直接调 undici 自己的 fetch，不读 globalThis.fetch。
+
+修复方向（已端到端验证可行，待用户确认后落地）：给 MCP 传输显式传 undici 自己的 fetch，即 new StreamableHTTPClientTransport(url, { requestInit, fetch: undici.fetch })，或在 dsh-mcp-client 建 transport 处调用。隔离实验：同样先加载 userland undici 8.11.0 制造中毒状态，默认 globalThis.fetch 复现 Unexpected content type: null；改成传 fetch: undici.fetch 后 connect、tools/list、tools/call 全通（tools=4，真实返回内容）。备选是在 dsh-http-proxy 装入 userland undici 后顺手把 globalThis.fetch 换成 undici.fetch，覆盖面更广但改动面也更大。
+
+重新验证手法（可复用）：不要重新扫目录。单文件 node 脚本，先 fetch 一次 https 端点记下 [...r.headers.keys()].length，再 require('undici') 后 fetch 同一 URL 对比；两个数字不一致即命中。打印 globalThis[Symbol.for('undici.globalDispatcher.1')]?.constructor?.name 可直接看到是否已被写成 Dispatcher1Wrapper。

@@ -1,0 +1,22 @@
+NAME: DSH mcp-exa headers 的 !!js undefined 导致启动崩溃循环
+TYPE: 技术知识点
+IMPORTANCE: 3
+LEN: 2378
+
+【DSH】cordis.patch.yml 里 mcp-exa 条目把 headers 写成 `x-api-key: !!js process.env.EXA_API_KEY`。若 DSH 进程环境里没有 EXA_API_KEY，Loader 求值该 !!js 表达式得到 undefined，而 @deepseek-ai/dsh-mcp-client 的配置 schema 把 headers 定义为 z.dict(String)，undefined 值校验失败。
+
+2026-09-23 用隔离 DSH_HOME 探针拿到原始堆栈：`dsh: plugin tree failed to load: failed to apply loader entry include (cordis:include): failed to apply loader entry mcp-exa (@deepseek-ai/dsh-mcp-client): invalid config: ... but got {"serverName":"exa",...,"headers":{}}`，尾随 `ValidationError: invalid config`，堆栈路径 resolveConfig (cordis/lib/index.js:959) -> Fiber._resolveConfig -> Fiber._reload -> Entry._start -> EntryGroup.create -> boot (dsh-app-boot/lib/index.js:1545) -> runProfile。
+
+退出路径：installFailLoud 的 `dsh: fatal load failure` banner 不会出现。错误从 boot() 抛出后沿 runCli 的顶层 await 冒泡，走 Node 默认未捕获异常路径终止，实测 EXIT CODE = 1。installFailLoud 是后续 unhandledRejection 的兜底护栏。
+
+失败阶段是关键：配置校验发生在 boot 的配置解析阶段，早于插件 apply，因此 mcp-client 自己的 failOnStartupError: false 完全无效，该开关只覆盖 apply() 内连接与工具同步失败。A/B 对照：同一探针下无兜底的旧写法 80 秒内必退出；改 ?? '' 后在同样缺 key 的条件下启动成功并存活超 75 秒，dsh web 正常打印带 token 的 URL。schema 层验证：Config({...,headers:{'x-api-key':''}}) 与真实 key 均通过。
+
+结果表现为崩溃-重启循环而非挂起阻塞：start-web.py 的 monitor_loop 会自动重拉，但 schedule_respawn 的计数窗口是 30 秒（RESPAWN["count"] = count+1 if (now-last < 30) else 1）。满树加载约 47 秒（实测 13:59:59 spawn、14:00:46 才打印 token URL），崩溃间隔普遍 50-76 秒，均大于 30 秒，计数每次重置为 1，respawn cap（count > 3）永不触发，于是无限重启；实测 13 次退出全记作 attempt 1。
+
+防崩写法：!!js 表达式对可能缺失的环境变量必须兜底，例如 `!!js process.env.EXA_API_KEY ?? ''`（空串会让 Exa 回 401，不会崩）。
+
+【2026-09-23 最终状态：已修复且 exa 完全可用】配置已改为 `x-api-key: !!js process.env.EXA_API_KEY ?? ''`，并去掉了临时加的 disabled: true。key 改存 C:\Users\hp\.dsh\.env（不再用 setx 的注册表变量，HKCU\Environment 里那份已清除）。DSH 于 15:08:33 重启（宿主 pid 29196）后，四个 exa 工具全部实测通过：web_search_exa 返回真实结果；web_search_advanced_exa 返回 2 条结果+摘要，costDollars 0.009（search 0.007 + summary 0.002）；web_fetch_exa 成功抓取 modelcontextprotocol.io 正文；agent_run 状态 completed 并带 grounding 引用，costDollars 0.012。
+
+【取证手法（可复用）】因 profile 的 patchReload 为 live，改 cordis.patch.yml 会立即热重载并可能打掉正在运行的实例，验证这类崩溃必须用隔离 DSH_HOME（复制 profile 到工作区、DSH_HOME 指向它、换 --port）跑真实启动。
+
+【日志轮转】start-web.py 的 open_log 原先用 "w" 模式，每次 spawn 截断 dsh-server.log，崩溃瞬间的 fatal 原文会被下一次 spawn 洗掉。已改为轮转到单个 <name>.prev 后重开新文件（仅 rc.3 改，rc.2 未动）。不要改成追加模式：read_launch_token 取 dsh-server.log 里最后一个 token，追加会残留上一代 token 并被 token watcher 交给 lan-proxy，导致 LAN 客户端 401。

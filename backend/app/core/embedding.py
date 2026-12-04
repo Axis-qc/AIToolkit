@@ -53,12 +53,22 @@ QUERY_INSTRUCT = "Instruct: 检索与用户输入相关的长期记忆条目\nQu
 # 文档侧前缀。Qwen3 文档侧不加前缀，保留常量是为了日后换模型时改一处即可。
 DOCUMENT_PREFIX = ""
 
-# 正文参与编码的最大长度。正文均值 647 字、最长 5038 字，
-# 全量拼接会让 name 的高权重标识符被稀释，截断到 400 字覆盖结论段。
+# 摘要参与编码的最大长度。summary 是人工可控的结论段，正文不再进编码。
+# 上限取 800 而不是 400：现存首段长度中位数 221 字、p90 444、最长 1975，
+# 截 400 会切掉 426 条实体（12.4%），截 800 只切 41 条（1.2%），
+# 而编码体量合计反而从 909778 字降到 868005 字（新口径少 4.6%）。
+SUMMARY_MAX_CHARS = 800
+
+# 旧口径：没有 summary 时的兜底，取正文前 400 字。
+# 保留这个常量是为了让存量实体在回填完成前仍能正常检索，行为与改动前一致。
 CONTENT_MAX_CHARS = 400
 
 # name 重复次数：提高 name 在向量里的权重
 NAME_REPEAT = 2
+
+# keywords 是否重复加权。无实测依据，保守取 1：
+# 关键词本身已是精编的高权重词，重复只会把别名的重要性放得比实体名还高。
+KEYWORDS_REPEAT = 1
 
 # 批量编码的批大小与是否按长度排序。
 #
@@ -134,17 +144,38 @@ def strip_env_prefix(text: str) -> str:
     return _ENV_PREFIX_RE.sub("", text, count=1).strip()
 
 
+def first_paragraph(content: str) -> str:
+    """取正文首段。summary 为空时的兜底值，也是回填脚本的取值口径。
+
+    现存实体首段长度中位数 221 字、p90 444，96% 以句号等标点收尾，
+    所以首段基本就是那条记忆的结论句，拿来当摘要不会太差。
+    环境前缀照例剥掉：它是高频公共 token，留在摘要里只会污染编码。
+    """
+    text = (content or "").strip()
+    if not text:
+        return ""
+    return strip_env_prefix(text.split("\n\n")[0].strip())
+
+
 def build_entity_text(
     name: str,
     etype: str = "",
     content: str = "",
     relations: list | None = None,
+    summary: str = "",
+    keywords: list | None = None,
 ) -> str:
     """把一条实体拼成用于编码的文本。
 
     name 重复 NAME_REPEAT 次以加权；type 作为弱信号附一次；
-    正文剥前缀后截断；relations 只取关系名，且不展开（悬空关系较多，
-    其中 61 条指向不存在的实体名，展开会把噪声编进向量）。
+    summary 是编码主料（人工可控的结论段），为空时回退到正文前 CONTENT_MAX_CHARS 字，
+    让回填完成前的存量实体行为不变；keywords 是正文里没有的别名与口语说法；
+    relations 只取关系名，且不展开（悬空关系较多，其中 61 条指向不存在的实体名，
+    展开会把噪声编进向量）。
+
+    为什么正文不再参与编码：实测正文按 400 字截断会丢掉全部正文的 58.4%，
+    切点多数落在句中；而那部分被丢掉的文本对检索毫无贡献，只是把 name 的高权重
+    标识符稀释掉。改成 summary 之后，正文只做命中后的阅读原料，长度不受限。
     """
     parts: list[str] = []
     clean_name = (name or "").strip()
@@ -153,11 +184,25 @@ def build_entity_text(
     if etype:
         parts.append(etype)
 
-    body = strip_env_prefix(content or "")
-    if body:
-        if len(body) > CONTENT_MAX_CHARS:
-            body = body[:CONTENT_MAX_CHARS]
-        parts.append(body)
+    clean_summary = strip_env_prefix(summary or "")
+    if clean_summary:
+        if len(clean_summary) > SUMMARY_MAX_CHARS:
+            clean_summary = clean_summary[:SUMMARY_MAX_CHARS]
+        parts.append(clean_summary)
+    else:
+        # 回退：summary 还没回填的存量实体保住旧行为
+        body = strip_env_prefix(content or "")
+        if body:
+            if len(body) > CONTENT_MAX_CHARS:
+                body = body[:CONTENT_MAX_CHARS]
+            parts.append(body)
+
+    if keywords:
+        kw_text = " ".join(
+            str(k).strip() for k in keywords if str(k).strip()
+        )
+        if kw_text:
+            parts.extend([kw_text] * KEYWORDS_REPEAT)
 
     if relations:
         rel_names: list[str] = []
@@ -180,14 +225,28 @@ def content_fingerprint(
     etype: str = "",
     content: str = "",
     relations: list | None = None,
+    summary: str = "",
+    keywords: list | None = None,
 ) -> str:
     """实体文本指纹：变了才需要重算向量。
 
     指纹包含 MODEL_TAG：换模型或改维度时全体指纹自动失效一次，从而触发重算。
     没有这一项的话，换模型后旧向量会被当成「仍然新鲜」而保留，检索结果将不可用
     （维度不符时 _parse_embedding_cell 才被动返回 None，等于把重算推迟到请求路径上）。
+
+    summary 与 keywords 进指纹是必须的：它们是编码主料，改了摘要却不重算向量，
+    检索会继续按旧摘要排序，等于白改。
     """
-    raw = build_entity_text(name, etype, content, relations)
+    raw = build_entity_text(name, etype, content, relations, summary, keywords)
+    return fingerprint_of_text(raw)
+
+
+def fingerprint_of_text(raw: str) -> str:
+    """对已拼好的编码文本取指纹。
+
+    指纹就是编码文本的 SHA1，与 content_fingerprint 同口径。分开提供是因为
+    回填与自愈路径本来就要拼文本去编码，拼完直接取指纹可以少拼一遍。
+    """
     return hashlib.sha1(f"{MODEL_TAG}\x00{raw}".encode("utf-8")).hexdigest()[:16]
 
 
@@ -329,3 +388,35 @@ def cosine_matrix(query_vector: list[float], matrix) -> list[float]:
     with np.errstate(divide="ignore", invalid="ignore"):
         sims = np.where(denom > 0, (m @ q) / denom, 0.0)
     return sims.tolist()
+
+
+def cosine_against_matrix(query_vector: list[float], matrix) -> list[float]:
+    """同上，但接受已经是 float32 的 numpy 矩阵，省掉一次 asarray 与转 list。
+
+    缓存路径专用：matrix 常驻内存且已归一化时，这里只剩一次矩阵向量乘。
+    """
+    if not query_vector or matrix is None:
+        return []
+    np = _numpy_or_none()
+    if np is None:
+        return [cosine(query_vector, row) for row in matrix]
+    q = np.asarray(query_vector, dtype=np.float32)
+    m = matrix if isinstance(matrix, np.ndarray) else np.asarray(matrix, np.float32)
+    if m.ndim != 2 or m.shape[1] != q.shape[0]:
+        return []
+    if m.shape[0] == 0:
+        return []
+    qn = np.linalg.norm(q)
+    mn = np.linalg.norm(m, axis=1)
+    denom = qn * mn
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sims = np.where(denom > 0, (m @ q) / denom, 0.0)
+    return sims.tolist()
+
+
+def _numpy_or_none():
+    try:
+        import numpy as np
+        return np
+    except ImportError:
+        return None

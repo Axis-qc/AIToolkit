@@ -1,6 +1,37 @@
 # 知识图谱业务编排层：协调检索、CRUD 操作，返回原始数据
 from . import graph
 
+# keywords 的受控上限。自由文本的关键词会重演关系类型碎片化（现存 230+ 种写法），
+# 所以写入时就卡死条数与单条长度，超了报错而不是静默截断——截断会让写入方
+# 以为写成功了，实际别名丢了，检索自然搜不到。
+KEYWORDS_MAX_COUNT = 8
+KEYWORDS_MAX_CHARS = 24
+
+
+def _check_keywords(keywords) -> list[str] | None:
+    """校验并归一化 keywords。返回 None 表示调用方没给这一层。"""
+    if keywords is None:
+        return None
+    if not isinstance(keywords, (list, tuple)):
+        raise ValueError("keywords 必须是字符串数组")
+    cleaned: list[str] = []
+    for item in keywords:
+        text = str(item).strip()
+        if not text:
+            continue
+        if len(text) > KEYWORDS_MAX_CHARS:
+            raise ValueError(
+                f"关键词「{text}」超过 {KEYWORDS_MAX_CHARS} 字上限；"
+                f"关键词是别名与口语说法，不是句子，换更短的说法或写进正文"
+            )
+        cleaned.append(text)
+    if len(cleaned) > KEYWORDS_MAX_COUNT:
+        raise ValueError(
+            f"关键词最多 {KEYWORDS_MAX_COUNT} 个（给了 {len(cleaned)} 个）；"
+            f"多出来的说法请写进正文，别名过多会把该实体在无关查询里也拉高分"
+        )
+    return cleaned
+
 
 async def semantic_search(
     query: str,
@@ -199,16 +230,26 @@ async def save(
 ):
     """保存到图谱。nodes 中可含 content/relations（新格式）。
     relations 必须嵌入到对应 node 的 relations 字段，不再接受顶层 relations 参数。
+
+    summary/keywords 是检索专用层：summary 不给值时，新实体自动取正文首段，
+    已有实体保留原摘要（人工调过的摘要不会被重写正文冲掉，代价是正文大改后
+    摘要可能滞后，需要显式传 summary 或走 update_memory 更新）。
+    正文（content）只做命中后的阅读原料，不参与向量编码。
     """
     for node in nodes:
         name = node["name"]
         ntype = node["type"]
         content = node.get("content", "")
+        summary = node.get("summary")
         rels = node.get("relations", None)
         props = node.get("properties", {})
+        keywords = _check_keywords(node.get("keywords"))
         node_is_root = node.get("is_root", is_root)
         effective_root = bool(node_is_root) if node_is_root is not None else False
-        await graph.upsert_entity(name, ntype, content=content, relations=rels, props=props, is_root=effective_root)
+        await graph.upsert_entity(
+            name, ntype, content=content, relations=rels, props=props,
+            is_root=effective_root, summary=summary, keywords=keywords,
+        )
         if effective_root:
             await graph.set_root(name, True)
         await graph.bump_importance(name)
@@ -361,6 +402,7 @@ async def update(target_type: str, target: str, updates: dict) -> str:
 
     elif target_type == "entity":
         new_name = updates.get("name")
+        keywords = _check_keywords(updates.get("keywords"))
         try:
             ok = await graph.update_entity(
                 target,
@@ -369,6 +411,8 @@ async def update(target_type: str, target: str, updates: dict) -> str:
                 new_props=updates.get("properties"),
                 new_content=updates.get("content"),
                 new_relations=updates.get("relations"),
+                new_summary=updates.get("summary"),
+                new_keywords=keywords,
             )
         except ValueError as e:
             return f"错误：{e}"

@@ -1,0 +1,18 @@
+NAME: 【DSH】删临时目录导致沙箱命令通道死锁的坑
+TYPE: 环境事实
+IMPORTANCE: 8
+LEN: 2025
+
+【DSH】删除临时文件时严禁把沙箱自己的会话临时目录一起删掉。该目录路径取自 $env:TEMP（形如 C:\Users\hp\AppData\Local\Temp\dsh-XXXXXX，随会话变化），它是 host 上 windows-acl-run 沙箱启动前必须先存在的 --temp 目录；一旦删掉，后续所有 pwsh 命令在启动阶段就失败，报 sandbox mode "workspace-write" is requested but no sandbox backend is usable on this host，而修复又需要跑命令，形成死锁。死锁后的恢复：用 write 工具在该路径创建一个占位文件（如 .keep），目录随之重建，命令通道立即恢复正常。正确做法：清理时只删自己写进该目录的文件，目录本身保留；清理前先用 $env:TEMP 打印实际路径并比对，不要按名字前缀批量删。
+
+2026-09-23 补充三条实测：
+
+一、%TEMP% 下的 DSH 残留会长期累积。该日期清出 145 个残留目录（从 8/20 起累积），共 24.3 MB，分四类前缀：dsh-XXXXXX（会话目录）、dsh-spill-XXXXXX（大输出溢出文件）、dsh-subprocess-XXXXXX（子进程 stdout/stderr 日志）、dsh-acl-locks（共享锁，内含大量 .lock）。删除时前三类可清，dsh-acl-locks 必须保留。
+
+二、【关键新坑】用 sandbox_permissions = danger-full-access 提权重试时，$env:TEMP 会变成普通目录 C:\Users\hp\AppData\Local\Temp（不再带 dsh- 会话后缀），因为 TEMP 重定向到会话目录本身就是 workspace-write 沙箱的行为。所以任何「先校验 $env:TEMP 必须匹配 dsh-* 才继续」的守卫会在提权后误报中止。正确做法：不要依赖 $env:TEMP 做守卫，改用显式保护名单（形如 $protectNames = @("dsh-acl-locks","<本会话目录名>")），并把本会话的 dsh-spill-* 与 dsh-subprocess-* 一并列入。提权调用结束后 $env:TEMP 会恢复为会话目录。
+
+三、比「创建时间早于本会话」更可靠的活性判据是最后写入时间（LastWriteTime）：只删 40 分钟内无写入的目录。实测 139 个候选里有 2 个（本会话的 dsh-spill-* 与 dsh-subprocess-*）创建时间早于会话开始但仍在活跃写入，靠创建时间判据会误删，靠 LastWriteTime 判据则正确保留。删除命令写法：Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop，逐个 try/catch 计数，删完再 Test-Path 校验保护名单仍存在。
+
+2026-09-28 补充两类实测。此前未记录的一类前缀是 dsh-workspace-changes-XXXXXX（该日 8 个约 19MB），来源是 @deepseek-ai/dsh-workspace-changes 插件（源码 lib/index.js 里 mkdtemp(join(tempRoot, "dsh-workspace-changes-"))），存每轮文件改动的对比快照（captures/ 与 objects/ 两个子目录，object 按哈希分桶），用于给前端改动卡片渲染逐文件 diff。它不是回退点，删掉不会丢数据，但会让本次会话已完成轮次失去 diff 视图，所以会话进行中不要动它，会话结束后可清。
+
+另一类是删不掉的，与占用无关：部分 dsh-* 目录的 ACL 上带着 Everyone 的 Deny DeleteSubdirectoriesAndFiles，Deny 优先于属主（千城\hp）的 FullControl，于是 Remove-Item 报 UnauthorizedAccessException、Rename-Item 也报 Access denied，看着像被进程占用其实不是。实测连「先 RemoveAccessRule 移除那条 Deny 再 Set-Acl」这一步本身就被拒（仍 UnauthorizedAccess），即 workspace-write 沙箱内无法自救，这些目录只能用 danger-full-access 提权清。判定方法：Get-Acl 看有没有 Everyone/Deny/DeleteSubdirectoriesAndFiles，有就是这一类，命中后不要反复重试，直接按需提权或放着不管。

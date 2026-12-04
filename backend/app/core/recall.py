@@ -1,8 +1,14 @@
-"""实体向量的回填与自愈刷新。
+"""实体向量的回填、自愈刷新与进程内矩阵缓存。
 
 实体正文会被改名、合并、批量修改等多条路径改写，逐个挂更新点既容易漏，
-也会碰既有写入语义。这里在 embedding 列里同时存内容指纹，检索时比对，
-不一致就地重算。semantic_search 与 weak_link 都从这里取指纹与刷新入口。
+也会碰既有写入语义。这里在 embedding 列里同时存内容指纹，比对不一致就重算。
+semantic_search 与 weak_link 都从这里取指纹与刷新入口。
+
+检索热路径原本每次请求都要全表读 embedding（JSON 文本）再逐行重算指纹：
+3457 条实测读库 265ms、重算指纹 669ms，而真正必需的只有余弦 98ms 与查询编码
+102ms。这 900 多毫秒买的是「任何刚被改过正文的记忆都不会在检索里静默消失」。
+缓存把这份代价挪到变更发生时：矩阵常驻内存，写入口标脏，检索只付出一次
+毫秒级的兜底校验（见 get_vector_matrix）。自愈语义一点没减，减的只是重复劳动。
 """
 from __future__ import annotations
 
@@ -19,6 +25,9 @@ logger = logging.getLogger(__name__)
 # 进程中途被杀会把已算好的向量全部丢掉，重启后待算量分毫未减，永远追不平。
 REFRESH_CHUNK_SIZE = 64
 
+# 按名字批量取行的分块大小，避开 SQLite 的绑定参数上限。
+_NAME_QUERY_CHUNK = 500
+
 # 自愈式刷新的互斥锁。自愈是「读全表 → 编码 → 写回」三步，并发触发会重复编码同一批文本。
 _refresh_lock = asyncio.Lock()
 
@@ -29,7 +38,34 @@ def _fingerprint_of(row) -> str:
         relations = json.loads(row["relations"] or "[]")
     except (json.JSONDecodeError, TypeError):
         relations = []
-    return emb.content_fingerprint(row["name"], row["type"], row["content"] or "", relations)
+    try:
+        keywords = json.loads(row["keywords"] or "[]")
+    except (json.JSONDecodeError, TypeError):
+        keywords = []
+    return emb.content_fingerprint(
+        row["name"], row["type"], row["content"] or "", relations,
+        row["summary"] or "", keywords,
+    )
+
+
+def _row_text_and_fp(row) -> tuple[str, str]:
+    """一次拼出编码文本与它的指纹。
+
+    指纹就是文本的 SHA1，所以拼两遍纯属浪费——回填 3457 条要白拼 3457 次。
+    """
+    try:
+        relations = json.loads(row["relations"] or "[]")
+    except (json.JSONDecodeError, TypeError):
+        relations = []
+    try:
+        keywords = json.loads(row["keywords"] or "[]")
+    except (json.JSONDecodeError, TypeError):
+        keywords = []
+    text = emb.build_entity_text(
+        row["name"], row["type"], row["content"] or "", relations,
+        row["summary"] or "", keywords,
+    )
+    return text, emb.fingerprint_of_text(text)
 
 
 def _parse_embedding_cell(cell: str | None):
@@ -76,10 +112,112 @@ async def _load_all_entities():
     """取出所有活跃实体的向量相关字段。"""
     db = await _connect()
     cur = await db.execute(
-        "SELECT name, type, content, relations, importance, pinned, embedding "
-        "FROM entities WHERE deprecated_at IS NULL"
+        "SELECT name, type, content, summary, keywords, relations, importance, pinned, "
+        "updated_at, embedding FROM entities WHERE deprecated_at IS NULL"
     )
     return await cur.fetchall()
+
+
+async def _load_entities_by_names(names: list[str]):
+    """按名字取活跃实体的向量相关字段。分块规避绑定参数上限。"""
+    if not names:
+        return []
+    db = await _connect()
+    rows = []
+    for start in range(0, len(names), _NAME_QUERY_CHUNK):
+        chunk = names[start:start + _NAME_QUERY_CHUNK]
+        placeholders = ",".join("?" for _ in chunk)
+        cur = await db.execute(
+            "SELECT name, type, content, summary, keywords, relations, importance, pinned, "
+            f"updated_at, embedding FROM entities WHERE deprecated_at IS NULL "
+            f"AND name IN ({placeholders})",
+            tuple(chunk),
+        )
+        rows.extend(await cur.fetchall())
+    return rows
+
+
+async def _encode_and_store(pending: list[tuple[str, str, str]]) -> dict:
+    """把 (name, 指纹, 文本) 分批编码并写回。
+
+    调用方负责串行化（_refresh_lock 或 _cache_lock），这里不再加锁。
+    """
+    out: dict = {"vectors": {}, "failed": 0, "skipped": 0, "error": None}
+    if not pending:
+        return out
+
+    db = await _connect()
+    for start in range(0, len(pending), REFRESH_CHUNK_SIZE):
+        chunk = pending[start:start + REFRESH_CHUNK_SIZE]
+        chunk_texts = [text for _n, _f, text in chunk]
+        vectors = await asyncio.to_thread(emb.encode_texts, chunk_texts)
+        if not vectors:
+            # 模型不可用要说清楚，不能报成 failed:0 让调用方以为一切正常
+            out["error"] = emb.last_error() or "embedding model unavailable"
+            out["failed"] += len(pending) - start
+            logger.warning("backfill stopped: %s", out["error"])
+            break
+        if len(vectors) != len(chunk):
+            # 条数对不上说明这一批编码结果不可信，宁可整批算失败也不能错位写回
+            out["failed"] += len(chunk)
+            logger.warning(
+                "backfill chunk size mismatch: got %d want %d", len(vectors), len(chunk)
+            )
+            continue
+
+        for (name, fingerprint, _text), vector in zip(chunk, vectors):
+            if not vector:
+                out["failed"] += 1
+                continue
+            if not any(vector):
+                # 全零向量说明文本为空得连 name 都没有，存了也没用
+                out["skipped"] += 1
+                continue
+            cur = await db.execute(
+                "UPDATE entities SET embedding=? WHERE name=?",
+                (_serialize_cell(vector, fingerprint), name),
+            )
+            # 只按实际影响行数计数：命中 0 行（例如实体在读取后被并发改名或作废）
+            # 不能算作已更新，否则统计会谎报成功，掩盖真实失败。
+            if cur.rowcount > 0:
+                out["vectors"][name] = [float(x) for x in vector]
+            else:
+                out["failed"] += 1
+        await db.commit()
+    return out
+
+
+async def _heal_rows(rows) -> dict:
+    """对一批行做指纹校验并自愈，返回向量、时间戳与统计。
+
+    指纹不符或缺向量的就地重编码并写回，符合的直接复用库里已存的向量；
+    因此重复调用是廉价的。返回的 vectors 覆盖所有成功取到向量的行。
+    """
+    vectors: dict[str, list[float]] = {}
+    stamps: dict[str, str] = {}
+    pending: list[tuple[str, str, str]] = []
+
+    for row in rows:
+        name = row["name"]
+        stamps[name] = row["updated_at"] or ""
+        text, fingerprint = _row_text_and_fp(row)
+        vector, stored_fp = _parse_embedding_cell(row["embedding"])
+        if vector is not None and stored_fp == fingerprint:
+            vectors[name] = vector
+            continue
+        pending.append((name, fingerprint, text))
+
+    enc = await _encode_and_store(pending)
+    vectors.update(enc["vectors"])
+    return {
+        "vectors": vectors,
+        "stamps": stamps,
+        "refresh_needed": len(pending),
+        "healed": len(enc["vectors"]),
+        "failed": enc["failed"],
+        "skipped_empty": enc["skipped"],
+        "error": enc["error"],
+    }
 
 
 async def refresh_embeddings(names: list[str] | None = None) -> dict:
@@ -89,7 +227,12 @@ async def refresh_embeddings(names: list[str] | None = None) -> dict:
     因此重复调用是廉价的。返回统计信息。
     """
     async with _refresh_lock:
-        return await _refresh_embeddings_locked(names)
+        try:
+            return await _refresh_embeddings_locked(names)
+        finally:
+            # 向量变了，缓存里的那一份必须跟着作废。names 给定时只作废这几条，
+            # 但库里也可能有别的变动，所以保守起来让下次检索重建。
+            invalidate_vectors(None)
 
 
 async def _refresh_embeddings_locked(names: list[str] | None = None) -> dict:
@@ -98,72 +241,17 @@ async def _refresh_embeddings_locked(names: list[str] | None = None) -> dict:
         wanted = set(names)
         rows = [r for r in rows if r["name"] in wanted]
 
-    pending = []  # (name, fingerprint, text)
-    for row in rows:
-        fingerprint = _fingerprint_of(row)
-        _vector, stored_fp = _parse_embedding_cell(row["embedding"])
-        if stored_fp == fingerprint:
-            continue
-        try:
-            relations = json.loads(row["relations"] or "[]")
-        except (json.JSONDecodeError, TypeError):
-            relations = []
-        text = emb.build_entity_text(row["name"], row["type"], row["content"] or "", relations)
-        pending.append((row["name"], fingerprint, text))
-
-    if not pending:
-        return {"checked": len(rows), "updated": 0, "failed": 0, "skipped_empty": 0}
-
-    db = await _connect()
-    updated = 0
-    failed = 0
-    skipped = 0
-
-    for start in range(0, len(pending), REFRESH_CHUNK_SIZE):
-        chunk = pending[start:start + REFRESH_CHUNK_SIZE]
-        chunk_texts = [text for _n, _f, text in chunk]
-        vectors = await asyncio.to_thread(emb.encode_texts, chunk_texts)
-        if not vectors:
-            # 模型不可用要说清楚，不能报成 failed:0 让调用方以为一切正常
-            reason = emb.last_error() or "embedding model unavailable"
-            logger.warning("backfill stopped: %s", reason)
-            return {
-                "checked": len(rows),
-                "updated": updated,
-                "failed": failed,
-                "skipped_empty": skipped,
-                "available": False,
-                "error": reason,
-            }
-        if len(vectors) != len(chunk):
-            # 条数对不上说明这一批编码结果不可信，宁可整批算失败也不能错位写回
-            failed += len(chunk)
-            logger.warning(
-                "backfill chunk size mismatch: got %d want %d", len(vectors), len(chunk)
-            )
-            continue
-
-        for (name, fingerprint, _text), vector in zip(chunk, vectors):
-            if not vector:
-                failed += 1
-                continue
-            if not any(vector):
-                # 全零向量说明文本为空得连 name 都没有，存了也没用
-                skipped += 1
-                continue
-            cur = await db.execute(
-                "UPDATE entities SET embedding=? WHERE name=?",
-                (_serialize_cell(vector, fingerprint), name),
-            )
-            # 只按实际影响行数计数：命中 0 行（例如实体在读取后被并发改名或作废）
-            # 不能算作已更新，否则统计会谎报成功，掩盖真实失败。
-            if cur.rowcount > 0:
-                updated += 1
-            else:
-                failed += 1
-        await db.commit()
-
-    return {"checked": len(rows), "updated": updated, "failed": failed, "skipped_empty": skipped}
+    heal = await _heal_rows(rows)
+    result = {
+        "checked": len(rows),
+        "updated": heal["healed"],
+        "failed": heal["failed"],
+        "skipped_empty": heal["skipped_empty"],
+    }
+    if heal["error"]:
+        result["available"] = False
+        result["error"] = heal["error"]
+    return result
 
 
 async def backfill(verbose: bool = True) -> dict:
@@ -172,6 +260,151 @@ async def backfill(verbose: bool = True) -> dict:
     if verbose:
         logger.info("backfill result: %s", result)
     return result
+
+
+# ── 进程内向量矩阵缓存 ─────────────────────────────────
+# 检索一次只要两样东西：一条与全库逐行比对的余弦、以及命中行的元信息。
+# 余弦要的是 (names, matrix)，元信息（type/importance/pinned）不参与编码、
+# 且 importance 与 pinned 的写入不更新 updated_at，所以元信息不进缓存，
+# 取到 top_k 之后再用一条小查询补——否则会读到过期的排序依据。
+
+_cache_names: list[str] = []
+_cache_matrix = None            # np.ndarray, (n, EMBEDDING_DIM) float32
+_cache_stamps: dict[str, str] = {}
+_cache_lock = asyncio.Lock()
+_pending: set[str] = set()      # 写入口标脏但还没同步进缓存的实体名
+_full_rebuild = False           # 变更范围定位不到时的降级标记
+
+_np_state = {"checked": False, "module": None}
+
+
+def _numpy():
+    """取 numpy。缺失时缓存整体降级（调用方回落到如实报错，不做半套）。"""
+    if not _np_state["checked"]:
+        _np_state["checked"] = True
+        try:
+            import numpy as np
+            _np_state["module"] = np
+        except ImportError:
+            logger.warning("numpy 不可用，向量缓存停用")
+            _np_state["module"] = None
+    return _np_state["module"]
+
+
+def invalidate_vectors(names=None) -> None:
+    """写入口标脏。O(1)，不触发任何重建。
+
+    names 给定时只记下这几个名字，下次检索定向刷新它们；names=None 表示
+    变更范围定位不到（如整表迁移），下次检索全量重建。
+    """
+    global _full_rebuild
+    if names is None:
+        _full_rebuild = True
+        return
+    _pending.update(names)
+
+
+async def _read_stamps() -> dict[str, str]:
+    """读全表 (name, updated_at)。走 idx_entities_ver 覆盖索引，约 2ms。
+
+    这个查询是缓存之外的兜底：进程内标脏只能覆盖本进程的写入，
+    直接改库、清理任务物理删行这类动作只能靠它发现。
+    """
+    db = await _connect()
+    cur = await db.execute(
+        "SELECT name, updated_at FROM entities WHERE deprecated_at IS NULL"
+    )
+    return {r["name"]: (r["updated_at"] or "") for r in await cur.fetchall()}
+
+
+def _to_matrix(np, vectors: list[list[float]]):
+    if not vectors:
+        return np.empty((0, emb.EMBEDDING_DIM), dtype=np.float32)
+    return np.asarray(vectors, dtype=np.float32)
+
+
+async def _rebuild(names: list[str] | None = None) -> dict:
+    """重建缓存。names=None 全量重建，否则只刷新这些名字并增量合并。
+
+    编码与写回走 _refresh_lock：那条路径与 refresh_embeddings 共用，
+    并发触发会重复编码同一批文本。锁序固定为 _cache_lock → _refresh_lock，
+    refresh_embeddings 只拿后者、从不拿前者，因此不会成环。
+    """
+    global _cache_names, _cache_matrix, _cache_stamps
+    np = _numpy()
+    if np is None:
+        return {"healed": 0, "refresh_needed": 0, "failed": 0}
+
+    if names is None:
+        async with _refresh_lock:
+            rows = await _load_all_entities()
+            heal = await _heal_rows(rows)
+        order = [r["name"] for r in rows if r["name"] in heal["vectors"]]
+        _cache_names = order
+        _cache_matrix = _to_matrix(np, [heal["vectors"][n] for n in order])
+        _cache_stamps = {n: heal["stamps"][n] for n in order}
+        return heal
+
+    async with _refresh_lock:
+        rows = await _load_entities_by_names(list(names))
+        heal = await _heal_rows(rows)
+    added = [r["name"] for r in rows if r["name"] in heal["vectors"]]
+    touched = set(names) | set(added)
+
+    old_index = {n: i for i, n in enumerate(_cache_names)}
+    keep = [n for n in _cache_names if n not in touched]
+    if keep and _cache_matrix is not None:
+        keep_rows = _cache_matrix[np.array([old_index[n] for n in keep], dtype=np.int64)]
+    else:
+        keep_rows = np.empty((0, emb.EMBEDDING_DIM), dtype=np.float32)
+    add_rows = _to_matrix(np, [heal["vectors"][n] for n in added])
+
+    _cache_names = keep + added
+    _cache_matrix = (
+        np.vstack([keep_rows, add_rows])
+        if len(keep) + len(added)
+        else np.empty((0, emb.EMBEDDING_DIM), dtype=np.float32)
+    )
+    _cache_stamps = {n: s for n, s in _cache_stamps.items() if n not in touched}
+    _cache_stamps.update({n: heal["stamps"][n] for n in added})
+    return heal
+
+
+async def get_vector_matrix() -> dict | None:
+    """取全库向量矩阵（进程内缓存，指纹自愈）。
+
+    返回 {"names", "matrix", "scored", "healed", "refresh_needed", "failed"}；
+    numpy 不可用返回 None，调用方据此如实上报而不是静默返回空结果。
+    """
+    global _pending, _full_rebuild, _cache_matrix
+    np = _numpy()
+    if np is None:
+        return None
+
+    async with _cache_lock:
+        healed = need = failed = 0
+        if _cache_matrix is None or _full_rebuild:
+            _full_rebuild = False
+            _pending = set()
+            heal = await _rebuild(None)
+        else:
+            stamps = await _read_stamps()
+            changed = {n for n, s in stamps.items() if _cache_stamps.get(n) != s}
+            changed |= {n for n in _cache_stamps if n not in stamps}
+            changed |= _pending
+            _pending = set()
+            heal = await _rebuild(list(changed)) if changed else None
+        if heal is not None:
+            healed, need, failed = heal["healed"], heal["refresh_needed"], heal["failed"]
+
+        return {
+            "names": list(_cache_names),
+            "matrix": _cache_matrix,
+            "scored": len(_cache_names),
+            "healed": healed,
+            "refresh_needed": need,
+            "failed": failed,
+        }
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+NAME: DSH 0.1.7 上下文注入行被 isVisibleChatNode 隐藏
+TYPE: 技术知识点
+IMPORTANCE: 7
+LEN: 1448
+
+【DSH】DSH 0.1.7-rc.2 的 Chat 渲染会把「普通上下文注入」整行隐藏，记忆注入的可见性因此丢失。
+
+判定依据（读的是 versions\0.1.7-rc.2\node_modules\@deepseek-ai\dsh-client-ui-chat\lib\client.js）：isVisibleChatNode（约 7650 行）返回 node.visibility === "visible" && node.kind !== "system-prompt" && (node.kind !== "context" || content 含 tool-addition/tool-removal) && !(kind==="command" && name==="permission")。ChatView 只用 useChat(s => s.order) 渲染，而 order 来自 orderedVisibleChatNodes（约 8205 行）里的同一个过滤，所以 kind==="context" 且只有文本块的节点既不进 order、也不会走到 conversation.chat.node 渲染器。官方 README.zh.md 第 43 行明确写着「Chat 在所有工作步骤展示模式下都不显示系统提示词行、普通上下文注入和 permission 命令行」。
+
+对比：0.1.5-rc.3 的 orderedVisibleChatNodes 只过滤 node.visibility === "visible"，没有排除 kind==="context"，所以同一份 dsh-memory-search 注入（source 用 {kind: "dsh-memory-search", form: "notice", summary}）在那时确实渲染成 ContextInjectionRow 折叠行（标题「上下文注入」，悬浮显示 summary）。即折叠行能力上游早就有，0.1.7 把这个入口对普通注入关掉了。
+
+可用的绕行接口：ChatSnapshot.nodes（ChatNodeStore）提供 values()（含隐藏节点，注释 “current Node, when visible or hidden”）与 turnDataSource(turn, kind)（注释 “including hidden Nodes, in anchor order”）。两者都能读到被过滤掉的 context 节点。另外 conversation.chat.turnTail 是 session 作用域的 list 槽，PropsRuntime 经 ScopeStandardProps 拿到 SessionStandardProps 的 useChat（dsh-client-ui-chat 的 slots.d.ts 里声明），因此客户端插件可以在每轮尾部自己渲染一张折叠卡片，数据取自被隐藏的 context 节点。
+
+含义：想把记忆注入变成「对话里的可展开卡片」，不能靠注册 conversation.chat.node 的 context 渲染器（节点已被移出 order，渲染器根本不会被调用），只能走 turnTail 这类可见槽位自渲染，或用 DisclosureRow/自绘折叠行。另：单元格上「只改展示」不减少上下文占用，注入文本仍进每次请求。

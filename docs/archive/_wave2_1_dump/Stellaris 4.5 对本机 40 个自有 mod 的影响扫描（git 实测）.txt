@@ -1,0 +1,24 @@
+NAME: Stellaris 4.5 对本机 40 个自有 mod 的影响扫描（git 实测）
+TYPE: incident
+IMPORTANCE: 2
+LEN: 2660
+
+【本机】【DSH】2026-09-22 在真实 4.5.0（Cygnus 8697）已安装的前提下，用本体 git 基线（4.4.5 eabfc7e → 4.5.0 815bac5）对 C:\StellarisMod 下 40 个自有 mod 做了 4.5 兼容扫描。这是对 2026-09-17 「4.5 扫描本机mod影响」（基于官方预告日志）的实测复验，结论以本次为准。
+
+【主要结论：4.5 对本机 mod 无新增破坏性影响】真正需要关注的一条是 FY_MOD 的 planet_max_buildings_add（已删除修正），但 FY_MOD 已停更且用户 2026-09-17 已确认不管。
+
+【实测命中（仅 2 处真实问题）】FY_MOD\common\starbase_modules\fypt_starbase_modules.txt 第 53 行用 planet_max_buildings_add = 0.5（4.5 删除修正，应用 branch_office_owner_max_buildings_add 等新名）；PLAY\common\scripted_triggers\play_move_pop_trigger.txt 引用 ruler_unemployment / specialist_unemployment / worker_unemployment 三个 pop 类别（4 行），但该类别的删除发生在 4.4 而非 4.5（4.3.7=20/18/17 处，4.4.5=0），即该文件自 4.4 起就已失效，不属 4.5 新增问题；bio_trophy_unemployment 仍存在（4.4.5 与 4.5.0 各 10 处），该行有效。
+
+【重要鉴别：两个易误报的标识符】`system_colony` 作为子串会命中 any_system_colony / count_system_colony，但这两个是真实存在的原版 trigger，在 4.5 仍用于原版自身；官方 4.5 只是把 script list `system_colony` 改名为 `system_planet_colony`（现 55 处）。同理 `planet_max_buildings_add` 仍会命中图标名 mod_planet_max_buildings_add 与注释行（05_wilderness_districts.txt、00_scripted_modifiers.txt、23_static_modifiers_biogenesis.txt），搜到时需看上下文区分。
+
+【覆盖冲突排查结果】将 4.5.0 改动的 1324 个原版文件逐个与 40 个自有 mod 比对，真正的同名整文件覆盖只有 1 处：FY_MOD\common\starbase_modules\00_example.txt（mod 4322 字节 vs 原版 21858 字节，掉的是 4.5 新增的示例内容，无实质影响）。PLAY 与 JZZ 的 common/megastructures/habitats.txt 经逐字段核实是根据原版自改的变体（含 origin_void_dwellers 权重、set_planet_flag 等原版没有的内容），非旧版副本；该文件与 4.5 原版忽略空白后实际差 65/63 行，其中 mod 已自行改成 has_planet_flag 写法；它未纳入 4.5 对 habitats.txt 的 has_carrier_flag→has_planet_flag 迁移，但两种 flag 共用同一标记存储且 carrier_flag 系列未被删（4.4.5 与 4.5.0 使用量均 1206 处），旧写法仍有效。
+
+【注意：carrier_flag 系列未移除】4.5 仅在 habitats.txt 里把 has_carrier_flag 自我迁移为 has_planet_flag；全库 has_carrier_flag 使用量 4.4.5 与 4.5.0 完全相同（均 1206 处）。mod 里 14 处 has_carrier_flag / 7 处 set_carrier_flag / 14 处 remove_carrier_flag 均不受影响。
+
+【目录重构对 mod 的影响面（实测无冲突）】4.5 重构的 common/colony_types（拆为 6 文件）与 common/ai_budget（重编号）等，mod 均未覆盖同名文件：DG_GM 与 PLAY 的 dggm_types.txt 是自建名，不在原版文件名列表中；mod 里无 economic_plans / ai_budget 文件。starbase_modules 下 mod 用的 br_00_arkship_* / fypt_* 也是自建名。
+
+【未命中项】pop_has_ethic、pop_group_has_ethic、min_navy_for_wars、ai_update_type、attraction_custom_title/desc、POP_CURRENT_FACTION_WEIGHT、JOIN_WAR_DESIRE_AGAINST_RIVALS、inherits_capped_modifiers_from、planet_non_artificial_max_buildings_add、三个 AI_PLANET_*_AMENITY_CONSTRUCTION 定义、pop_unemployment_demotion_time_mult、BRANCH_OFFICE_COST_INCREASE_MIN_RANGE/SCALE 在本机 mod 中均未使用。
+
+【版本标记现状】40 个自有 mod 中，PLAY=v4.4.*、stellaris_godie=v4.4.6 两个落后于 4.5；其余多为 v4.* 或 *.*.* 通配，启动器不会标记；yesTZ=v3.14.15926、aaaaaaa=v4.2.2 两个较旧。
+
+【校准提示】官方的 planet_max_buildings_add 删除与 mod 命中的 FY_MOD，与 2026-09-17 预告日志扫描结论一致，即两次扫描（预告 vs 实测）结果吻合，可相互印证。

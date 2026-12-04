@@ -1,0 +1,20 @@
+NAME: 利维坦技能·免死与硬控速查
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2382
+
+【通用】利维坦技能改造·免死与硬控写法速查，全部来自工坊 mod 原句，来源 mod 原名与相对路径随条。
+
+免死路线一（首选）set_disable_at_health = <血量分数>：血量触底转瘫痪不判毁，-1 还原；触发后 repair_ship = yes 加 set_disabled = no 原地复活。完整计数冷却版 Ancient Empire 2.2 [Stellaris 4.5]（2389589691）ag_ancient.91（events/ag_ancient_events.txt）：变量 ag_extra_life_cooldown 计次、ship_event 自递归冷却；包装器 ag_set_disable_at_health 见 common/scripted_effects/ag__scripted_effects.txt。出生即锁血：create_ship effect 内 set_disable_at_health = 0.02（Ancient Cache of Technologies，1419304439，events/acot_test_events.txt）；0.001 版 Enhanced Starbase（2751100321）events/es_defense_platform_events.txt，配 is_disabled = yes → set_disabled = no 恢复事件。
+
+免死路线二 on_ship_disabled 钩子：common/on_actions 挂 on_ship_disabled = { events = { X } }，船瘫痪瞬间 set_timed_ship_flag 加 repair_ship = yes 加 set_disabled = no，可配 random_list 概率免死（ACOT acot_ships.1，events/acot_ship_events.txt）。
+
+免死路线三 on_ship_destroyed_victim 重建：on_action scope 链 This = 船1所属国、fromfrom = 船1、fromfromfrom = 凶手船2（Battle Debris - Starship Graveyards 1353547443 on_actions 注释）；舰长保留重建 = leader 存 event_target → unassign_leader = this → create_fleet + create_ship → assign_leader → destroy_ship = this（NSC3，683230077，events/nsc_events_exploration_ship.txt）；事件奖励船用 create_ship_design 后 design = last_created_design，add_ship_design = last_created_design 让设计入库可造（The Ancient Star Ship:Caliburn，2789877033，events/tensei_arc_events.txt）。
+
+锁血硬控：set_timed_ship_flag 加变量存锁定值，每日自递归 ship_event，export_trigger_value_to_variable = { trigger = has_hp variable = X } 后超出部分 reduce_hp = X，退出战斗自动解除；百分比版用 has_hp_percentage；舰队上限用变量 num_ships 除 10 防全队锁死（Ancient Empire ag_ancient.42/.43 与 ag_set_ship_hull_locked，ag__scripted_effects.txt）。
+
+瘫痪硬控（stasis）：敌舰逐个 set_disabled = yes 加 set_ship_flag 标记，system_event 定时回收 set_disabled = no 加 remove_ship_flag；特效 scale 按 num_ships 分档（ACOT acot_ships.27，acot_ship_events.txt）。
+
+锁队硬控：fleet = { set_event_locked = yes clear_fleet_actions = this }，解除 set_event_locked = no（KDC Story Pack，2737603165，events/TMR_core_events.txt；Extra Events Unoffical fix，1683228401，events/murder_modded.txt）。
+
+策反敌舰队（主动技）：owner 存 event_target 后 solar_system every_fleet_in_system（limit 排除自己与盟友、owner is_hostile 或 is_at_war_with）random_list 三分支：set_owner = root.owner / create_country type = faction 后 set_owner / add_modifier debuff；冷却用 owner 挂 cooldown modifier 加 possible 检查（ACOT acot_lumiya_dominate_space，common/scripted_actions/acot_lumiya.txt）。

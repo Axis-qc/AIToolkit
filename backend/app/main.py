@@ -1,14 +1,34 @@
 # FastAPI 应用入口：CORS 中间件、lifespan 生命周期管理、MCP 端点
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from app.core import graph
 from app.core import logger
+from app.core import embedding as emb
+from app.core import recall
 from app import mcp_server
 from app.api.graph import router as graph_router
 from app.api.phone_monitor import router as phone_router, start_poller as phone_start_poller
 from app.api.windows_monitor import router as win_router, start_poller as win_start_poller
 from app.api.theme import router as theme_router
+
+
+async def _warm_embedding() -> None:
+    """后台预热嵌入模型与向量缓存。
+
+    模型冷启实测 4.5–6.5 秒，只在进程启动后首次检索时发生。这段时间原本由
+    第一个请求承担——MCP 工具调用会卡在那里，前端也可能撞上。挪到启动后台跑，
+    不阻塞 lifespan，也不会因为预热失败影响服务：失败照旧由检索路径如实上报。
+    """
+    try:
+        ok = await asyncio.to_thread(emb.is_available)
+        if not ok:
+            logger.warning("embedding warmup skipped: %s", emb.last_error())
+            return
+        await recall.get_vector_matrix()
+    except Exception as exc:  # 预热是优化，任何失败都不该影响启动
+        logger.warning("embedding warmup failed: %s", exc)
 
 
 @asynccontextmanager
@@ -17,8 +37,10 @@ async def lifespan(app: FastAPI):
     await graph.init_db()
     phone_start_poller()  # 手机负载监控轮询（只读，失败仅无数据）
     win_start_poller()    # Windows 新服务器性能监控轮询（只读 SSH+PowerShell）
+    warm_task = asyncio.create_task(_warm_embedding())
     async with mcp_server.mcp.session_manager.run():
         yield
+    warm_task.cancel()
     await graph.close()
     logger.close()
 

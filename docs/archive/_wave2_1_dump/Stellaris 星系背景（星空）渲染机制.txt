@@ -1,0 +1,25 @@
+NAME: Stellaris 星系背景（星空）渲染机制
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 2021
+
+【通用】Stellaris 星系背景（星空）渲染机制（2026-09-11 实读代核核实，v4.4.6）：
+
+[绘制者] `gfx/FX/sky.shader` 的 `Effect Sky` / `Sky_YCoCg`。它自带一个局部 `ConstantBuffer(Common)`（与标准 Common 不同！字段：InvViewProjMatrix、vCameraPos、vHsvShift、vIntel、vSkyTime），顶点阶段用 `mul(InvViewProjMatrix, clipPos)` 重建世界坐标，像素阶段：
+```hlsl
+float3 vTexCoord = normalize( v.vPos - vCameraPos.xyz );
+float3 vColor = texCUBE( CubeMapTexture, vTexCoord ).rgb;   // CubeMapTexture = sampler 0, Type=Cube
+```
+即**按世界空间视线方向直接查 cube**。
+
+[颜色管线] （ycocg=yes 时）YCoCg 解码 → `ToLinear` → `RGBtoHSV` → 色相 `+vHsvShift.x*HUE_MAX(=6)` 后 `fmod(…,6)`、饱和度 `*(1+shift.y)`、明度 `*(1+shift.z)` → `HSVtoRGB` → `SampleColorCube(vColor, ColorCube)`（galaxy_background_lut）→ `GreyOutDotLerp(vColor, vIntel)`（未探索星系压暗）。YCoCg 打包：`(x=Co, y=Cg, z=scale, w=Y)`，`scale=(z*255/8)+1`，`Co=(x-0.5*256/255)/scale`。
+
+[背景 cube 的配置] worldgfx 里的 `galaxy_background = { texture="..." trigger={...} ycocg=yes }`，**可以多条、按 trigger 叠加**。黑洞星系（star_black_hole.txt）是三层叠加：sky_core(distance_to_core_percent<0.50) + sky_mid(<0.75) + sky_rim(always)。另有 `galaxy_background_hsv_shift = { -0.42 -0.5 -0.85 }` 与 `galaxy_background_lut = gfx/worldgfx/colorcorrection_neutral.tga`（neutral=空操作）。
+
+[贴图规格] `gfx/map/sky_core.dds` / `sky_mid.dds` / `sky_rim.dds` = 2048×2048 DXT5 **六面 cubemap、无 mip**（头 caps2=0xFE00）；各自 ~24MB。对照：`gfx/worldgfx/cubemap_filtered_ldr_yellow.dds` = 512×512 DXT5 cubemap、**10 级 mip** —— 专门给金属反射用的模糊 cube，**不是星空**。
+
+[关键限制] `environment_map`（绑定到 pdxmesh 的 `EnvironmentMap`，sampler index=4, Cube）在所有 worldgfx 里都是**纯字符串、没有条件块形式**。所以 mod **无法让引擎把“当前选中的天空盒”交给自定义 shader**；只能绑一张固定 cube（要在 core/mid/rim 里选一）。
+
+[可复用函数] `ToLinear`(standardfuncsgfx.fxh:40)、`HSVtoRGB`(:184)、`RGBtoHSV`(:200)；`GreyOutDotLerp`(utils.fxh:21)；`SampleColorCube`(color_lut.fxh)。pdxmesh.shader 已 Includes standardfuncsgfx.fxh 与 utils.fxh，所以自定义 MainCode 可直接调用。
+
+[对黑洞透镜的意义] 把 `star_black_hole.txt` 的 `environment_map` 改指向 `gfx/map/sky_rim.dds`，再在 shader 里重放 YCoCg 解码 + HSV 偏移，就能弯**真实的星系带背景**（而不是那团模糊反射 cube）；代价：黑洞星系里飞船/行星的环境反射也会变成星空，且拿不到 mid/core 两层（需用 SKY_GAIN 补偿）。

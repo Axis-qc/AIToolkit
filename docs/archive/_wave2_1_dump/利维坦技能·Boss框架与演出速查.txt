@@ -1,0 +1,20 @@
+NAME: 利维坦技能·Boss框架与演出速查
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2861
+
+【通用】利维坦技能改造·Boss 阶段机、技能按钮与演出写法速查，全部来自工坊 mod 原句。
+
+Boss 阶段机全流程（缤纷多彩の银河，2748029219，events/testevent_newboss.txt 注释版）：巡检事件 fleet_event days = 1 自递归按 has_hp_percentage > 0.7 / > 0.4 / > 0.1 分支 set_fleet_flag 阶段旗；各阶段 random_list 选技能组合；50% 血 set_event_locked = yes 进演出，清完召唤后 set_event_locked = no。
+
+舰队主动技按钮字段全套（Rozen Maiden suigintou Leader Pack，2776070504，common/scripted_actions/ge_scripted_actions.txt；ACOT acot_lumiya 同构）：user_scope = fleet scope = self possible button_clickable（custom_tooltip fail_text）on_completed = on_action 名 tooltip icon icon_selected activity_key context_menu_name progress_activity_key required_progress cooldown cost = { energy = N } shortcut = "SHIFT+I" slot；on_completed 名在 common/on_actions 挂 on_action = { events = { X } } 转发到 fleet_event 做效果。占位写法 button_clickable = { custom_tooltip = { fail_text = BLANK_STRING always = yes } }。
+
+清场留己方：every_fleet_in_system limit NOT 己方 → 按 has_hp_percentage > 0.7 reduce_hp_percent = 50 / > 0.35 = 25 / 其余 destroy_fleet = this；友军撤离 set_mia = mia_return_home；is_mobile 判定后 set_mia 否则 destroy_fleet（KDC Story Pack tmr_effects.txt；ACOT exterminatus_effects.txt）。set_mia = yes 直接失踪（舰队collection：镇守府星际大冒险（Kancolle），2174082869）。
+
+演出：create_ambient_object = { type = <common/ambient_objects 注册名> location use_3d_location = yes base_angle_towards = star entity_face_object = star entity_offset = { min max } entity_offset_angle entity_offset_height entity_scale_to_size = yes scale } 接 last_created_ambient_object = { set_ambient_object_flag = XX_@目标 set_location = { target = prev distance = 0 angle = random } }；残骸类型 small/medium/large_debris_object、dead_swarm_*（Battle Debris - Starship Graveyards，1353547443）；按恒星类型 O/B/A/F/G/K/M 七分支挂命中特效（! Age of Wonder，2660548454，StarfallSpear_create_hit_effect.txt）；船上 set_timed_ship_flag 防粒子叠加（Ancient Empire ag_spawn_buff_effect）；跳船特效 every_owned_ship create_jump_particle_effect = yes（Nirvana Empire / ACOT）。
+
+特效年度清理：on_yearly_pulse → every_galaxy_planet → solar_system every_system_ambient_object limit has_ambient_object_flag，random_list 90 空 / 10 destroy_ambient_object，清空后 remove_star_flag 复位（Battle Debris）。
+
+事件收尾模板：remove_global_flag、批量 remove_country_flag、clear_variable、clear_global_event_target（杂项优化，2813316428，mopt_effect.txt）。
+
+炸星系记账与兼容补发（! Age of Wonder）：fire_on_action = { on_action = on_destroy_planet_with_PLANET_KILLER_CRACKER scopes = { from = event_target:dummy巨构 } } 用 dummy 巨构当 from，让监听 on_destroy_planet_with_* 的其他 mod 正常反应；炸星系版有攻击者带 from 无攻击者裸发；无参数也可 event_target:global_event_country = { fire_on_action = { on_action = XX } }。全银河广播 create_message = { type localization days = 30 target = root variable = { type = name localization = PLANET scope = root } }，带边框版加 variable = { key = "border" value = GFX_border_legendary }，接收者 limit 用 has_communications 过滤；on_fleet_disbanded 多事件有顺序坑，依赖前序状态的事件必须放最后（KDC on_actions 注释）。详见实体「利维坦技能·国家层与钩子速查」。

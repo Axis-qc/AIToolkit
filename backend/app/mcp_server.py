@@ -121,7 +121,45 @@ async def mcp_oneshot_app(scope: Scope, receive: Receive, send: Send) -> None:
 # ============================================================
 # MCP 服务器实例
 # ============================================================
-mcp = FastMCP("Knowledge Graph", streamable_http_path="/mcp-http")
+# FastMCP 默认 host 是 127.0.0.1，此时它自动开启 DNS rebinding 保护，
+# Host 头只放行 127.0.0.1 / localhost / [::1]。但本服务实际由 uvicorn 绑
+# 0.0.0.0 起，局域网设备（手机等）用 IP 或主机名访问会被 MCP 层回 421
+# "Invalid Host header"。所以这里显式给一份放行清单。
+#
+# 注意 SDK 的通配只有两种：
+#   1) 完全相等；
+#   2) 以 ":*" 结尾时做前缀匹配 —— host.startswith(base + ":")。
+# 所以 "192.168.1.*:*" 这种带星号的中间段是不生效的（会变成要求 Host 字面以
+# "192.168.1.*:" 开头）。IP 必须一条条写精确值。
+from mcp.server.transport_security import TransportSecuritySettings
+
+mcp = FastMCP(
+    "Knowledge Graph",
+    streamable_http_path="/mcp-http",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            # 本机
+            "127.0.0.1:*",
+            "localhost:*",
+            "[::1]:*",
+            # 局域网（手机用这些，IP 换了下面对应改）
+            "192.168.1.207:*",
+            "192.168.1.207",
+            # 电脑名（手写大小学两种）
+            "qiancheng:*",
+            "QIANCHENG:*",
+        ],
+        allowed_origins=[
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://[::1]:*",
+            "http://192.168.1.207:*",
+            "http://qiancheng:*",
+            "http://QIANCHENG:*",
+        ],
+    ),
+)
 
 
 # ============================================================
@@ -133,6 +171,22 @@ class GraphNode(BaseModel):
     name: str = Field(description="实体名称")
     type: str = Field(description="实体类型，如 User/Project/AI")
     content: str = Field(description="实体内容（描述/备注），必填，简要说明该实体是什么")
+    summary: str | None = Field(
+        default=None,
+        description=(
+            "向量检索用的摘要段（结论先行，800 字内）。不填时新实体自动取正文首段，"
+            "已有实体保留原摘要。这是检索口径：写进摘要的东西才搜得到；"
+            "正文只做命中后的阅读原料，不参与向量编码。"
+        ),
+    )
+    keywords: list[str] | None = Field(
+        default=None,
+        description=(
+            "向量检索用的别名与口语说法（最多 8 个，每个 24 字内）。"
+            "只写正文里没有的说法，比如分包、那个 addon、mcp 服务端这类对照词；"
+            "从正文抄词没有增量，那本来就在摘要里。"
+        ),
+    )
     relations: list[dict] = Field(default_factory=list, description="关系声明，如 [{name:目标实体,rel:了解}]")
     properties: dict = Field(default_factory=dict, description="附加属性")
     is_root: bool | None = Field(default=None, description="是否设为根节点")
@@ -151,7 +205,7 @@ class GraphFact(BaseModel):
 
 @mcp.tool(
     name="get_entity",
-    description="精准匹配读取单个实体的完整字段（name/type/content/relations/properties/importance/pinned/is_root/created_at/updated_at/deprecated_at）。未找到返回 null。"
+    description="精准匹配读取单个实体的完整字段（name/type/content/summary/keywords/relations/properties/importance/pinned/is_root/created_at/updated_at/deprecated_at）。未找到返回 null。"
 )
 async def get_entity(
     name: str = Field(description="实体名称（精准匹配）"),
@@ -216,6 +270,8 @@ async def backfill_embeddings() -> dict:
         "nodes 是实体列表（每个节点必填 content 描述字段，"
         "可含 relations 关系声明，relations 会自动构建关系索引），"
         "facts 是事实列表。三者均可选，至少提供一个。"
+        "注意向量检索只吃 name + type + summary + keywords："
+        "summary 不填时自动取正文首段，正文不会进编码。"
     )
 )
 async def save_to_graph(
@@ -305,7 +361,14 @@ async def delete_from_graph(
 async def update_memory(
     target_type: str = Field(description="更新类型：fact / entity / entity_importance / entity_pinned"),
     target: str = Field(description="目标标识：事实填数字ID，实体填名称"),
-    updates: dict = Field(default_factory=dict, description="更新字段字典（按 target_type 不同含义不同）"),
+    updates: dict = Field(
+        default_factory=dict,
+        description=(
+            "更新字段字典（按 target_type 不同含义不同）。"
+            "target_type=entity 时可用 content/summary/keywords/type/relations/properties/name；"
+            "summary 与 keywords 是向量检索口径，改了会触发该实体向量重算。"
+        ),
+    ),
 ) -> str:
     """MCP 工具入口 —— 更新图谱记忆。"""
     try:

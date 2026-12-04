@@ -1,0 +1,16 @@
+NAME: DSH 注入消息 source.kind 与前端渲染形态 2026-09-25
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1648
+
+【DSH】dsh-client-ui-chat 会话消息分类与两条展示通道（0.1.7-rc.2 复核）。
+
+消息分类规则（client.js messageDefinition.start）：user/message 事件 source.kind === "user" 渲染成用户气泡；其余任何 kind 归类为 context 节点。v4 会话格式禁止 kind:"plugin"；kind:"user" 必然渲染成用户气泡；source 上的 producer/synthetic 字段无任何前端消费，是死字段。注入类插件 0.1.7 标准 source 形状参照官方 dsh-repeat-tool-reminder：{ kind: "自有插件名", form: "notice", summary: "一行摘要" }。
+
+通道一（改 source 写法）不通：isVisibleChatNode（client.js:7650）把 kind === "context" 整类排除（只有含 tool-addition/tool-removal 的例外），ChatView 只渲染由同一过滤函数生成的 order，因此只有文本块的 context 节点既不进 order 也走不到 conversation.chat.node 渲染器；注册 context 渲染器也没用。官方 README.zh.md「Chat 隐藏的行」确认这是有意设计，对话流、轨迹两侧行为如此；轨迹 tab 仍显示为「上下文」行。唯一例外是 waking === true 的 inbox 唤醒消息（渲染成 turn-trigger），pre-step 合成注入走不了。所以「靠 source 写法让 pre-step 注入进对话流」确实无解。
+
+通道二（挂槽位自渲染）可行，不需要 vendor 补丁：conversation.chat.turnTail 是 session 作用域 list 槽，Owner 为 TurnTailOwnerProps { turn, seq, openFile }（见 chat 的 slots.d.ts，注释为“before a completed Turn's action row；无内容的 entry 返回 null 即可不显示”）。官方三个插件已在用：client-ui-plan（PlanCards 用 turnDataSource(Number(turn), "submitted-plan") 读数据）、client-ui-deliverables、client-ui-schedule。ChatView/ TurnTailNodeView（client.js:6512）在每轮尾部 renderSlot("conversation.chat.turnTail", { turn, seq, openFile })。
+
+关键读取接口：ChatSnapshot.nodes（ChatNodeStore）的 turnDataSource(turn, kind) 注释明确“Observe one Turn's data for a single Node kind, including hidden Nodes”，values() 也同样含隐藏节点（snapshot.d.ts）。因此可以在对话流里自己画一张折叠卡片，内容取自被过滤掉的 context 注入节点——官方 plan 卡就是同一套模式（读隐藏节点、在轮尾自渲染）。
+
+边界：卡片位置在轮次尾部（回答下方），不是原注入位置；turnDataSource 与 turnTail 属内部面，升级可能变；这只改展示，注入文本仍进每次请求，token 占用不变。dsh-memory-search v0.4.3→v0.4.4 的实际效果：从用户气泡改为仅在轨迹 tab 可见（2026-09-25 用户确认接受）。

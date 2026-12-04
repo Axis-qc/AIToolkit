@@ -1,0 +1,20 @@
+NAME: Stellaris mod 双环轨道 ring_122：UV 与贴图现状（2026-09-21 实测）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1743
+
+【DSH】mod 文件 C:/StellarisMod/122面体GP22.blend（未保存脏状态）里的双环轨道，2026-09-21 用 Blender MCP 实测。
+
+对象：上环_倾斜（scale 1.353）、下环_水平（scale 1.0），各 6240 顶点 / 6048 面 / 1 层 UV（UVMap）/ 3 材质槽。另有 122 个隐藏物体（五边形_01~12、六边形_001~110，共 964 面，hide_render 全 True、无材质、带顶点组）属于 122面体_GP22 集合，以及恒星核心 2 个球。骨架 舰体骨架 24 骨、无重名骨。
+
+材质链路（三套材质相同）：Base Color <- ring_122_diffuse.png；Metallic <- ring_122_specular.png Blue；Roughness <- specular.png Alpha；Specular IOR Level <- specular.png Green；Emission Strength <- ring_122_normal.png Blue x 0.5；Emission Color 固定 (0.3,0.78,1.0)。Normal 输入经 COMBINE_COLOR 重组，法线 X 取 normal.png Green、Y 取 normal.png Alpha（DXT5nm 风格）。
+
+贴图 ring_122_diffuse/normal/specular.png 都是 2048x2048：diffuse 24bit alpha 恒 1；normal 32bit 且 R 通道恒为 1.0、G 均值 0.5（法线X）、A 均值 0.5（法线Y）、B 均值 0.0375（发光遮罩，与 diffuse 青带相关系数 0.9954）；specular 32bit 且 R 恒 0、G 均值 0.271、B 均值 0.592、A 均值 0.766。
+
+UV 布局是 U 向条带图集 + REPEAT 平铺：上环 u 0~11、下环 u 0~12，v 都 0~0.8875。UV 连通岛 61 个 = 主岛 5520 面 + 60 个小岛 528 面；主岛 u 与环向角度相关系数 0.9997（上环）/1.0（下环），无 u 跳变、无负步进、每面 u 跨度恒定 0.09167（上环）/0.1（下环），圆周 24 个 15 度分桶纹素密度极差仅 1.018/1.0。主岛 UV 展开质量高，无需大动。
+
+已实测缺陷：两环纹素密度不一致（金属带 median 187.5 vs 257.8，差 1.375 倍）；退化 UV 面 144 个（金属带 120 + 分段隔板 24）；UV 翻转面 156 个；分段隔板密度离散 p95/p05=1.45、最小值 130.0（上环）/178.9（下环）；60 个小岛只复用 3 套 UV 签名（48 个岛共享同一套 6 面 UV，两组各 6 个岛共享 20 面 UV）；跨材质 UV 重叠占覆盖面积 1.589%（上环）/1.667%（下环），位于 u 0.125~0.453、v 0.822~0.877。
+
+贴图锐度对比原版：Laplacian 方差 ring_122 3090，原版 ai_01_core 27488、arthropoid_01_stations 7037、avian_01_star_eater 5584；但八度梯度能量 ring_122 [0.0125,0.0195,0.0295,0.0463,0.0677] 与 star_eater [0.0128,0.0225,0.0340,0.0483,0.0622] 几乎相同，即细节密度已达原版同级，模糊来自压缩而非低分辨率放大；block2 块状指标 ring_122 0.0144 高于 star_eater 0.0052。U/V 两个方向缝合差均约 0，贴图本身是无缝可平铺的，重绘时必须保持无缝。
+
+该 blend 与 ring_122 贴图都未被 git 跟踪（git status 里是 ??），修改前需自行备份。

@@ -1,0 +1,10 @@
+NAME: Stellaris GUI 元素按名覆盖（main.gui / maingui_left_bar_buttons）
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 1421
+
+【通用】Stellaris 界面 mod 的 .gui 采用 LIOS 加载 + 按元素名合并：mod 可新建任意文件名的 interface/*.gui，在其中用 containerWindowType 声明一个 name 与原生同名的容器，即可只替换该元素，未声明的原生元素全部保留——不需要整份复制 main.gui。截至 2026-09-13 实证：1) 工作区自带 mod PLAY/XZ_XS/xzrl4.0 的 interface/main_topbar.gui（38–39KB）只声明顶层容器 maingui + single_resource_entry，并在 topbar_static 内用 effectButtonType（effect = AdminCapRebuild_effect，见 common/button_effects/AdminCapRebuild.txt）加了常驻按钮；2) 工坊 UI Overhaul Dynamic（id 1623423360）把 maingui_left_bar_buttons / maingui_left_bar_button 单独放在 interface/main_leftbar.gui，其 main.gui 只声明 maingui_flag/maingui/single_resource_entry/order_selector/order_window/saving_window/debug_stats 七个子集，其余（message_window、main_gui_presence_* 等）保持原版 → 证明是顶层元素级覆盖，不是整文件替换。
+
+原生 HUD 挂点（原版 interface/main.gui，均为顶层容器）：maingui（内含 topbar/topbar_static/各 tb_*_group/time_window/debug_version）、maingui_left_bar_buttons（左侧导航栏，含 background/settings/reset_ordering_button/lock/gridbox；gridbox 槽位由代码填充且按钮顺序玩家可改，自加常驻按钮要作为该容器的直接子按钮+固定坐标，不能塞进 gridbox）、maingui_left_bar_button（按钮模板）、order_selector、message_window、saving_window、debug_stats；底部工具条在 interface/main_bottom.gui 的 maingui_bottombar（button_topbar_menu/chat/help/home 等）。
+
+代价与风险：1) 被重新声明的容器需完整照拄原版该容器的全部子元素（按名替换 = 整元素替换），游戏版本更新后要同步；2) 仍会与改同一容器的其他 mod 冲突（同名后加载者胜），但冲突面从「整个 main.gui」缩小到「单个容器」；3) 深层（嵌套）元素能否跨文件单独按名覆盖未实测，目前只证实顶层容器；4) 顶栏 effectButtonType 的 button_effects 作用域未实测（现有 br_* 按钮都在 custom_gui 窗口内，靠 from 指向国家），在顶栏开面板可能需试 root/from。

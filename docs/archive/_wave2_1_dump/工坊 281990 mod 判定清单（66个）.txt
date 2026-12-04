@@ -1,0 +1,12 @@
+NAME: 工坊 281990 mod 判定清单（66个）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1951
+
+【通用】工坊 281990 本地 66 个 mod 判定清单（2026-10-01 全量盘点，两只队友加 lead 三方完成）。全集取法 Get-ChildItem "G:\SteamLibrary\steamapps\workshop\content\281990" -Directory；各 mod 具体用法全在六条机制速查实体里，按效果类型检索，不在本实体找原句。
+
+有料（用法已入速查）：2389589691 Ancient Empire 2.2 [Stellaris 4.5]（折跃/直伤/锁血/免死最深）；2748029219 缤纷多彩の银河（参数化 Boss 技能库加阶段机）；2776070504 Rozen Maiden suigintou Leader Pack（技能按钮全套加动态修正加召唤限流）；1419304439 Ancient Cache of Technologies（免死三路线/策反/stasis/超武/毁星/军队层）；3680981124 无尽轮回（dyson_gun 发射链/危机舰队工厂/追击/击杀奖励）；2520977707 LoturantaCofield_TheLeader 书姬洛忒兰娜·科菲尔德（利维坦天灾全套/巡逻 AI/炸星系）；2174082869 舰队collection：镇守府星际大冒险（Kancolle）（行星杀手接线/星击/set_mia）；2660548454 ! Age of Wonder（按钮链/恒星七分支特效/记账/create_message/dummy 兼容补发）；2909902624 Daoyu Cheat（create_fleet 全参数）；683230077 NSC3（旗舰重建/特殊项目/钩子）；828731704 Nirvana Empire（借兵/自适应规模/建国）；2737603165 KDC Story Pack（硬控/批量重建/顺序坑）；2751100321 Enhanced Starbase（锁血恢复链）；2789877033 The Ancient Star Ship:Caliburn（删旧建新升级/add_ship_design）；3243731913 小狐狸的底层框架（script_value 模板/自定义 on_action）；1353547443 Battle Debris - Starship Graveyards（残骸特效清理）；1878473679 Amazing Space Battles（全局修正政策开关）；1683228401 Extra Events Unoffical fix（叙事锁舰队）；2813316428 杂项优化（mult 吃脚本值/收尾模板）；1915620447 Real Space - Ships in Scaling（入场挂修正/探测 flag）；682851228 Tass Cheat Tool（召唤骨架/clear_on_owner_change）。
+
+低机制（少量素材已并入速查）：2819720352 Stellaris 101: How to Read、2874137992 多彩银河 圣女拓展、2997295407 开局检查、3357143726 ATR游戏体验优化、3482693757 ~~ BPV - More Building Slots、1961723204 Clover Theater Species（仅开局事件）。
+
+无脚本机制（纯内容/UI/汉化/船模/BGM，不必再看）：899929086、1121692237（空壳仅 .idea）、1321344591、1468105710、1595876588、1623423360、1665106451、1688887083、1780481482、1818025496、1880071041、1887282318、1970249743、2027015321、2050053286（仅 defines）、2131014154、2458928927、2603031001、2667143039、2812860898、2812925242、2932808239、2946000546、2948301103、2990642419、3002188516、3086143878、3090328185、3153706012、3361978004、3480431758、3481775336、3498510465、3499336519、3540390184、3550010836、3553991410（空目录无 descriptor）、3581504117、3726233615。

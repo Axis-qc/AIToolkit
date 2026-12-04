@@ -1,0 +1,18 @@
+NAME: dsh-memory-search v0.4.6 记忆注入卡片化
+TYPE: ProjectDecision
+IMPORTANCE: 6
+LEN: 1782
+
+【DSH】dsh-memory-search v0.4.6（2026-09-25 实施）：把记忆注入做成对话流中每轮回答下方的两张可展开卡片。
+
+服务端 index.js：注入从原先合并的一条 user 消息拆成两条，source.kind 分别为 dsh-memory-search-pinned 与 dsh-memory-search-recall，均 form:"notice"，summary 为「固定记忆 · N 条」「记忆检索 · M 条」；正文与检索逻辑不变，token 占用不变。常量 PINNED_SOURCE_KIND / RECALL_SOURCE_KIND 导出。searched 缓存从「单条合并文本」改为「段落数组，null 表示无注入」。
+
+客户端 client.js：新增 inject 依赖 sessions、uiConversation，并 require @deepseek-ai/dsh-client-ui-primitives（web boot seed 包，提供 DisclosureRow 与 IconContextInjectionOutlineRegular）。注册 conversation.chat.turnTail（id memory-injected-cards，order 30，locale settings.memorySearch）。组件 MemoryInjectedCards 内用 props.useInjections(String(props.turn.turn)) 取数据，无注入返回 null；两颗 source.kind 分张卡，历史单条混合（kind=dsh-memory-search）降级为一张「记忆注入」卡；无文本的节点跳过，无关 kind 忽略。
+
+关键技术点（复用官方 dsh-client-ui-plan 已验模式）：0.1.7 的 isVisibleChatNode 把 kind==="context" 整类排除在对话流 order 之外，但 turnDataSource 返回的是节点 data（TurnKindNodes.read() 映射为 node.data），且明确包含隐藏节点；turnDataSource 在 inject(sessionId) 回调里经 ctx.sessions.binding(sessionId) + ctx.uiConversation.binding(binding).target("chat").getSnapshot() 取得。
+
+keyedHooks 命名约定（已核实实现）：standardHookPropName 把键名投影为 use+首字母大写，所以键写 injections、组件收 useInjections；不能写 useInjections 否则变成 useUseInjections。官方 plan 卡同理：键 plans -> usePlans。
+
+验收结果（2026-09-25）：node --check 两文件 0 错误；临时自检脚本 16 项断言全过（验证过增注册、keyedHooks 键名、数据源参数、两张卡/空为null/历史单卡/无关 kind 忽略、DisclosureRow props）；install.mjs 部署成功，profile 副本与源码 4 文件 SHA256 全 MATCH；临时自检脚本已删。
+
+【实机观察（2026-09-25，部署后未重启）】客户端改动已生效：每轮回答下方确实出现可展开卡片，位置正确（落在 Tool 卡片之后）。但此时仍未重启 DSH web，服务端 index.js 仍是旧代码在跑，因此卡片走的是降级分支：标题「记忆注入」、摘要「固定记忆 1 条 + 检索 5 条」，注入正文仍带 [记忆注入] 总前缀；新对话也一样。要让两张卡（「固定记忆 · N 条」「记忆检索 · M 条」）生效必须在 start-web 控制台输入 restart 或重跑 start-web.bat，因为服务端插件改动不能靠刷页热加载（install.mjs 输出也有此提示）。用户 2026-09-25 表示不影响、不再重启，两张卡形态属已实现但未实机见证。

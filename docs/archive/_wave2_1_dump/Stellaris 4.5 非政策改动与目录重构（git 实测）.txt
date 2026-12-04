@@ -1,0 +1,16 @@
+NAME: Stellaris 4.5 非政策改动与目录重构（git 实测）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 2534
+
+【本机】【DSH】2026-09-22 用 git diff（4.4.5 eabfc7e → 4.5.0）核实 4.5 非政策类改动的要点，可作为 mod 兼容排查基准。规模：1267 个已跟踪文件变更，+46976/-33641 行；另新增 73 个文件、删除 18 个。
+
+【重大目录重构】common/ai_budget/ 按资源类型重编号：删除全部 00_*_budget.txt（16 个）与 documentation.txt，新增 00_README.txt、01_alloys/biomass/consumer_goods/trade_budget.txt、02_exotic_gases/rare_crystals/volatile_motes_budget.txt、03_astral_threads/minor_artifacts/nanites/sr_dark_matter/sr_living_metal/sr_zro_budget.txt、04_advanced_logic/influence/unity_budget.txt（energy/food/minerals 保留为 00_*）。common/colony_types/ 拆为六个文件：00_colony_types.txt 保留、新增 01_habitat、02_special_planet、03_wilderness、04_nonplayable、05_nomad_colony_types.txt 与 00_README.txt。common/economic_plans/ 重写为 00_example.txt 与 01_base/02_intermediate/03_advanced/04_mature/05_endgame/06_beyond_endgame.txt。
+
+【实测确认的删除项】pop_has_ethic、pop_group_has_ethic、min_navy_for_wars、ai_update_type、POP_CURRENT_FACTION_WEIGHT、JOIN_WAR_DESIRE_AGAINST_RIVALS、inherits_capped_modifiers_from、system_colony。其中 planet_max_buildings_add 需注意：该修正本身已删，但字符串仍残留在注释与图标名 mod_planet_max_buildings_add 中（05_wilderness_districts.txt、00_scripted_modifiers.txt、23_static_modifiers_biogenesis.txt），搜索时勿误判为仍可用。
+
+【实测确认的新增项】触发器 pop_ethic_amount、pop_ethic_percentage、has_aquatic_trait、has_upgradable_arkship；效果 pop_force_add_ethic、pop_force_remove_ethic、pop_force_transfer_ethic、transfer_resources_to_empire（位于 events/nomads_events_1.txt，只搜 common/ 会漏）；派系参数 skip_creation_cooldown、pop_ethics_filter、use_guiding_ethic_as_growth_factor、pop_attraction_tag；定义 AI_PLANET_AMENITY_TARGET、AI_UNZONED_DISTRICT_WEIGHT_MULT、AI_INCOME_TARGET_BUFFER_FACTOR、JOIN_WAR_DESIRE_OPINION_MULT、POP_FACTION_DESTRUCTION_DELAY；修正 branch_office_target/owner_max_buildings_add、subject_holding_target/owner_max_buildings_add。
+
+【全新可脚本化机制】common/policy_categories/（政策分类）、common/resource_regions/00_resource_regions.txt、common/megastructure_overclock_types/（01_overclock_types.txt + 99_README_OVERCLOCKS.txt，巨型结构超频大幅扩展）、common/starbase_modules/ 新增 01_orbital_ring/starbase/waystation_weapon_modules.txt、common/static_modifiers/30_static_modifiers_defense_platforms.txt、common/scripted_effects/defense_platform_policy_effects.txt、common/federation_laws/16_commercial_pact.txt 与 17_research_pact.txt。
+
+【inline_scripts 是最大改动面（245 个文件）】新增 common/inline_scripts/pop_faction_types/ 的子目录结构（actions/、attraction/、can_join_faction/、effect/）；新增 ai/ 下整套权重脚本与 ai_nomad_secondary_focus.txt；新增 output/colony_support_contract_production.txt、ship_components/weights/roles_stealth_psionic.txt、starbase/fortress_offensive_module_weight.txt。

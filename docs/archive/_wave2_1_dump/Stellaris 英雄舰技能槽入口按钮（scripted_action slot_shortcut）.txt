@@ -1,0 +1,20 @@
+NAME: Stellaris 英雄舰技能槽入口按钮（scripted_action slot/shortcut）
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 2269
+
+【通用】Stellaris 给英雄舰技能栏加常驻入口按钮的完整做法（2026-09-13 在 stellaris_godie 实施完毕）。
+
+【一、技能按钮的来源是组件模板，不是 GUI】在 component_template 里写 `scripted_action = { 动作名 ... }`，舰船装了该组件就拥有这些技能按钮（依据：原版 common/component_templates/000_documentation.txt:133 “list of scripted actions enabled by this component”；原版实例 00_scripted_action_components.txt 的 beholder_planetfall / azaryn_terraform，00_biogenesis_crisis_components.txt 的 behemoth_rage）。所以“给某类舰加按钮”= 把动作名加进这类舰所用组件的列表。
+
+【二、动作字段】在 common/scripted_actions/（文档：99_README_SCRIPTED_ACTIONS.txt）：user_scope / scope / possible / button_visible / button_clickable / on_completed / on_started / on_cancelled / on_queued / tooltip / icon / icon_selected / activity_key / context_menu_name / progress_activity_key / required_progress / cooldown / wait / slot / shortcut。
+- `slot = 0` → 常规永久指令栏；`slot > 0` → 英雄舰自定义指令栏（技能槽），**按 slot 号排序，1 最前**（与 mod 内 br_vanguard_* 的 1/2/3 = gather/skill/ultimate 命名惯例互相印证）；同槽可多个动作（原版 arkship 的 slot 5 就挤了 5 个），但**同槽之间的先后顺序没有文档说明，必须进游戏实测**。
+- `shortcut` 单键（`shortcut = "R"`）与组合键（`CTRL+R`）都支持，但**只在该按钮存在时生效**（选中带该技能的舰队时），不是全局热键；与其它“已存在按钮”撞键时只有一个生效。
+
+【三、开自定义窗口的链路】动作 `on_completed = on_xxx` → `common/on_actions/` 里 `on_xxx = { events = { 事件ID } }` → 事件 `custom_gui = "窗口名"`。scope = self 用 fleet_event，scope = galactic_object 用 system_event。实例：br_dominator_level_panel → on_br_level_panel_opened → br.1129（fleet_event）→ owner 转 country_event br.1130 → custom_gui = br_level_view。
+
+【四、本 mod 落地结果】`br_dominator_level_panel`（user_scope=fleet, scope=self, slot=1, shortcut=Y）已挂到 4 处组件列表首位：BR_DOMINATOR_COMBAT_COMPUTER（方舟民用/科研/军用各3级+主宰舰 br_dominator，共10种）、BR_VANGUARD_CORE_POWER/_DEFENSE/_CARRIER/_EMPTY（先锋舰 br_vanguard，含未选核心时的占位核心）、LEV_STELLARITE_CORE（噬星者 lev_stellarite）。BR_DOMINATOR_REACTOR 里那段被注释的同名列表**保持不动**——同一动作挂一处就够，重复挂也不会出两个按钮。
+
+【五、单键占用表（截至 2026-09-13，原版 + 已启用 mod 全量扫描）】已占单键：B C D F G H I J K L M N O P Q R S T U V X Z（其中 F = 底栏搜索 toggle_gotobox、L = 底栏聊天是常驻冲突；其余多为具体界面内按钮）；**仅剩 A E W Y 四个空闲**，本次选 Y。
+
+【六、改动与验收】改的文件：common/scripted_actions/br_dominator_actions.txt、common/component_templates/{br_component_templates,br_vanguard_auras,lev_stellarite_cores}.txt；同目录留有 .bak-20260913 备份。WebStorm lint 无 ERROR；br_dominator_actions.txt:14 的 “owner 作用域切换不正确” WARNING 是 claude.md 记录的已知误报（scripted_action 的 possible 块作用域为舰队，插件不认）。

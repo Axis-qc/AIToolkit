@@ -1,0 +1,20 @@
+NAME: 原版 20_leader_subclasses 12 个老练特质效果基线
+TYPE: 技术知识点
+IMPORTANCE: 6
+LEN: 1469
+
+【通用】截至 2026-09-16，从游戏目录原版文件直接提取的基线（LX_100 的覆盖版已删，现生效的就是这份）：
+- 题头常量：@ai_selection_high = 5、@ai_selection_low = 0.1
+- subclass_commander_admiral 舰队司令：modifier（任职岗位）ship_weapon_damage=0.05、ship_fire_rate_mult=0.05、ship_disengage_chance_mult=0.05
+- subclass_commander_general 陆军司令：fleet_modifier 对恒星基地伤害=0.05、轨道轰炸=0.05；army_modifier army_damage_mult=0.05
+- subclass_commander_governor 督管专员：planet_modifier job_soldier_stability_add=1；sector_modifier 同项=0.5
+- subclass_commander_councilor 战略家：triggered_councilor_modifier shipclass_military_build_speed_mult=0.1
+- subclass_official_delegate 帝国代表：federation_modifier cohesion_add=0.5；galcom_modifier diplo_weight_mult=0.05
+- subclass_official_governor 产业专员：planet_modifier 专家产出=0.05、舒适度消耗=-0.1；sector_modifier 同两项=0.025 / -0.05
+- subclass_official_diplomacy_councilor 外交使节：triggered_councilor_modifier country_trust_growth=0.05
+- subclass_official_economy_councilor 国务顾问：triggered_councilor_modifier planet_pops_upkeep_mult=-0.05、planet_jobs_trade_produces_mult=0.05
+- subclass_scientist_explorer 探索者：modifier ship_sensor_range_add=1、science_ship_survey_speed=0.1、ship_anomaly_generation_chance_mult=0.1
+- subclass_scientist_scholar 前沿学者：modifier 异常研究=0.1、考古发掘=0.1、星界裂隙=0.1
+- subclass_scientist_governor 分析专员：planet_modifier 三系研究各=0.10；sector_modifier 三系研究各=0.05
+- subclass_scientist_councilor 统计学家：triggered_councilor_modifier all_technology_research_speed=0.05
+注：4 个内阁类带 potential 条件 exists = owner 且 owner is_gestalt = no。

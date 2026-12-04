@@ -1,0 +1,16 @@
+NAME: mod噬星者武器槽现状与配武器落点
+TYPE: 技术知识点
+IMPORTANCE: 7
+LEN: 2411
+
+【通用】截至 2026-09-13 探索结论（hy3 子代理只读检索，带行号证据）：mod 版噬星者（stellaris_godie，ship_size key = **lev_stellarite**）的 17 个武器槽【全部为空】，一艘「厚血无武器」的舰。
+
+【槽位事实】common/ship_sizes/lev_stellarite_ships.txt:2 定义 lev_stellarite（max_hitpoints = 5000、is_designable = yes、enable_default_design = yes、构建类型 starbase_shipyard）；它本身无 slots 段，只靠 section_slots { "mid" } 引用 section 模板 **lev_stellarite_key**（common/section_templates/lev_stellarite_sections.txt:4-100）。槽位共 17 个，与原版 stellarite_key 槽名/数量/locator 完全相同：1×XL（EXTRA_LARGE_GUN_01，模板 invisible_extra_large_fixed）+ 8×large（LARGE_GUN_01~08，invisible_large_turret_fixed）+ 8×PD（PD_01~08，invisible_point_defence_turret）+ 2×aux_utility_slots。唯一区别：mod 把 large/PD 槽模板改成 invisible_*（避免模型上长出金属炮塔）。
+
+【为何全空】1) mod 内 **没有任何 weapon_component_template 属于 lev_* 体系**（common 树里只有 br_vanguard_weapons.txt / br_component_templates.txt 这两个 br_* 文件含武器）；2) common/component_sets/lev_stellarite_component_sets.txt 只有一个核心组件集 lev_stellarite_Core，没有为任何武器槽提供组件池；3) mod 内搜 STELLARITE_BEAM|MISSILE|PLASMA|LASER → 零命中，完全未引用原版四件武器；4) common/global_ship_designs/ 下只有 br_* 设计文件，**没有 lev_stellarite 的 ship_design**。现实际只装：LEV_STELLARITE_CORE / REACTOR / THRUSTER / COMBAT_COMPUTER（+ 原版通用 sensor/ftl）。
+
+【配武器的正确落点】沿用原版做法——**新建 common/global_ship_designs/lev_stellarite_designs.txt**，用 ship_design 逐槽写死 component { slot=... template=... }（依据：原版 common/global_ship_designs/leviathans_designs.txt:813-903 就是这么干的）。不能靠 component_set 组件池：原版 STELLARITE_* 四件武器均 hidden = yes，进池也不会出现在自动/玩家设计器，只能由全局设计注入。槽位→武器映射（原版对照）：EXTRA_LARGE_GUN_01→STELLARITE_BEAM；LARGE_GUN_01~04→STELLARITE_MISSILE；LARGE_GUN_05~08→STELLARITE_PLASMA；PD_01~08→STELLARITE_LASER；AUX_UTILITY_1/2→AUTO_REPAIR。事件侧无需改：events/lev_stellarite_events.txt:71 的 random_existing_design = lev_stellarite 会自动命中新设计。
+
+【2026-09-14 更新：槽位 17 → 18】为「吞噬恒星改走 planet_killer 触发」的原型（用户拍板），lev_stellarite_key 新增一个灭星器槽：component_slot { name = "PLANET_KILLER_GUN_01" template = "invisible_planet_killer_fixed" locatorname = "core_location" }（locator 选口器核心，非原版的 "core"）。对应新组件 LEV_STELLARITE_ABSORB_BEAM（common/component_templates/lev_stellarite_planet_killers.txt）、校验触发器 can_destroy_planet_with_LEV_STELLARITE_ABSORB_BEAM、回调 on_destroy_planet_with_LEV_STELLARITE_ABSORB_BEAM → 事件 lev.103。详见实体「噬星者吞噬恒星改planet_killer原型 2026-09-14」。
+
+【待用户拍板（两项尚存）】1) 是「mod 内复制一份独立武器组件（改名 LEV_STELLARITE_*，自主可控）」还是「直接引用原版 STELLARITE_* key」；2) 数值是否原样照搬（原版 XL 光束 4948~12123 伤害，对 5000 船体的 mod 英雄舰严重超模）；3) 槽位分配是否完全照搬原版比例。

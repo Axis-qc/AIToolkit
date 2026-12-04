@@ -1,0 +1,25 @@
+NAME: Stellaris组件限定舰种机制（size_restriction vs potential）
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 2465
+
+【通用】Stellaris 组件「限定舰种」机制核实（2026-09-13，hy3 子代理全库检索 + 主代理抽查行号证据）。
+
+【一、size_restriction 确实存在，但标 DEPRECATED 且原版零使用】
+- 定义/文档：G:\SteamLibrary\steamapps\common\Stellaris\common\component_templates\000_documentation.txt:72 → `# \tsize_restriction = { corvette titan }\t\t# (DEPRECATED: use "potential" trigger instead) The sizes that the component is restricted to, see common/ship_sizes for options.`
+- 全库实测：整个游戏目录搜 `size_restriction` **仅此 1 处命中**（2026-09-13 ripgrep 实测），即原版从未在任何真实组件里用过它。值为 ship_size key 列表（见 common/ship_sizes），不是 ship class。
+- 兄弟字段：class_restriction（documentation:68-71）也是 DEPRECATED、原版零使用；slot_restriction（:73）未标 DEPRECATED、原版零使用。
+- DEPRECATED 在 Stellaris 是「软弃用、引擎仍解析」：同文件标 DEPRECATED 的 ship_limit / blocked_by 至今在 00_utilities_aux_first_contact.txt 里大量真实使用（第 54/133/219/303/388/475/558/640/724/810/891/973/1058/1139 行等）。
+
+【二、★关键陷阱：size_restriction 只含自定义舰种时会【整个失效】】
+Paradox 官方论坛 bug 报告（Game Version 3.0.1，2021-04-15，帖子 “Stellaris - Non-vanilla ship_sizes in size_restriction block break component restrictions”，https://forum.paradoxplaza.com/forum/threads/...1467261 ）实测：if size_restriction blocks contain ship_sizes that the game doesn't recognize, the whole block breaks and the component becomes available to every ship_size；且 3.0 起空列表也变成「对所有舰种可用」。→ mod 当前写法 `size_restriction = { lev_stellarite }`（只含一个自定义舰种）正是该 bug 的高危情形。此报告尚无官方「已修复」公告，真伪需实机验证（进游戏看非 lev_stellarite 船的设计器里会不会出现这些件）。
+
+【三、当前活机制 = potential = { is_ship_size = <ship_size key> }，原版真实先例】
+- 武器实例：00_weapons_planet_killer.txt:185-187（PLANET_KILLER_TOXIFIER → is_ship_size = toxic_god）；00_weapons_extra_large.txt:592-598（LENS_FLARE_BEAM，XL 槽武器 → ember_battleship/entropy_conduit/conduit_station）；00_weapons_critters_amoeba.txt:27-36；00_weapons_critters_cutholoids.txt:19-24。
+- utility 实例：00_utilities_roles.txt:1961-1963（STELLARITE_COMBAT_COMPUTER → is_ship_size = stellarite，原版噬星者战斗电脑）；00_utilities.txt:1397-1399（constructor）；00_biogenesis_special_utilities.txt 多处（生物船成长阶段专属件）。
+- 设计器效果：potential 不满足则组件不进入候选列表（设计器层硬过滤）；与 hidden=yes 的区别是后者连噬星者自己也看不到、只能由 global_ship_designs 写死装载。
+
+【四、已发现的 mod 现状隐患（待用户拍板，未改）】
+- stellaris_godie/common/component_templates/lev_stellarite_reactors.txt:21 → `size_restriction = { lev_stellarite }`（LEV_STELLARITE_REACTOR）
+- 同目录 lev_stellarite_thrusters.txt:20 → 同样写法（LEV_STELLARITE_THRUSTER）
+按上述 bug，这两处可能导致星核/推进器对所有舰种可见可装（玩家普通船能装 11000 出力星核）；建议改为 `potential = { is_ship_size = lev_stellarite }`。注：文件内注释写「原版反应堆靠 potential 限定舰种，自定义舰种装不上」，指的是原版件装不上自定义舰，与本隐患是两回事。

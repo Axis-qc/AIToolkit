@@ -1,0 +1,20 @@
+NAME: Stellaris planet_destruction_gfx 相位时长（光束只闪一下的坑）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1749
+
+【DSH】2026-09-14 灭星器的 planet_destruction_gfx 时间线由 4 个相位组成：windup → start → in_progress → end，每个相位的 `duration` **单位是秒**，整条线**只播一次**，不会跟着武器的 total_fire_time 拉长或循环。
+
+【权威依据（原版自带文档）】`gfx/projectiles/planet_destruction/example.txt`（被注释掉的示例，就是这套 gfx 的官方说明）：
+- 第 26~32 行：`start = { duration = 1.0 ... }`，注释原文 "width = { 0.0 1.0 1.0 2.0 } will make the beam start with a width of 1.0 and interpolate to a width of 2.0 **after one second has passed**"、"timestamp values are scaled so that 1.0 matches duration" → duration 就是秒，曲线时间戳 1.0 = 该相位结束。
+- 第 20~24 行：**"If the ship's entity has a state called 'kill_planet' and that state has an event with id 'beam_start' then the game will delay this state until that event has fired."** → `start` 相位会被实体状态里的 beam_start 事件推迟（文档里的状态名 kill_planet 是旧版叫法，现版本实体用 working_looping，实测有效）。
+
+【踩的坑（2026-09-14 噬星者实测）】我们的 lev_stellarite_absorb_effect_gfx 直接照抄了原版 star_destroyer_effect_gfx 的相位时长 start 1.0 / in_progress 1.0 / end 1.0 = **3 秒**，而组件 total_fire_time = 169 天 → 游戏里表现是「下潜到位进过程阶段瞬间闪一下，之后整个吸食期都不闪」（3 秒播完就没东西了）。
+【修法】把 in_progress.duration 按开火期长度拉长，让光束覆盖整个吸食期。★两点单位认知：
+1) 组件侧 windup / total_fire_time **单位是天（巨像类武器，不是 tick —— 见实体「Stellaris 灭星器特效时机挂钩 beam_start」里的实测更正）**。
+2) gfx 侧 duration 是**真实秒**，而开火期是**游戏天**，两者只能按经验比例对，且比例随游戏速度变化（具体「1 游戏天 = 几秒钟」尚无权威值，初步取约 1 天/秒，原版 star cracker 是 3 秒 gfx ↔ 30 天开火期）。当前取 in_progress = 167 秒（+ start 1 + end 1 = 169 秒）。
+★取值原则：**宁长不短** —— 取值偏长只是攻击结束时被引擎提前回收（丢掉 end 相位的淡出），取值偏短就会出现「中间一段不闪」的缺口。用户实测后再按实际观测微调。
+
+【顺带事实】1) 粒子是短爆：`stellarite_titan_muzzle_effect`（gfx/particles/stellarite_titan_muzzle.asset）的 duration 只有 0.1~1.0 秒，所以嘴部/恒星命中粒子天然只闪一下；要「持续吸能」的外观得靠光束（引擎光束按相位时长持续绘制）+ 换用循环型粒子。2) `fade = { fade_in = { 0.0 50.0 } fade_out = { 1.0 50.0 } }` 是光束两端的渐隐宽度（世界单位），与时长无关。
+
+【适用范围】任何自定义灭星器/巨像武器特效。

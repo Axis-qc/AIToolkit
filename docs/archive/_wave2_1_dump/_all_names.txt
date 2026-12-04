@@ -1,0 +1,1752 @@
+.anim 四元数采样顺序 (x,y,z,w) 与 Blender 不同
+.anim 四元数顺序坑（q 是 xyzw，Blender 是 wxyz）
+.anim 导出超时但脚本会跑完，不要重复执行
+.gfx文件
+122 面体尺寸基准对齐 star_eater 9.7838
+122面体GP22 候选M1_梳齿抱箍 已由用户手工接管（脚本作废）
+122面体GP22 凸台压平与 M1 最终位置
+122面体GP22 双环放平与候选结构现状（2026-09-21）
+122面体GP22 双环细节与自制贴图（2026-09-21）
+122面体GP22 恒星双环内部结构（2026-09-20）
+401 修复的验证结果
+401 修复要点：局域网走 4090 与 scaffold 继承
+401 修复：find_and_kill_ports 的 GBK 解码 bug
+401 修复：read_launch_token 正则放宽
+401 修复：restart_proxy_with_token 先抑制 respawn
+401 修复：watch_launch_token 后台线程
+401 修复：三处入口统一上线 proxy 并武装监视器
+AGENTS.md重构
+AI 工具与 MCP 通用知识
+AI 应自己看图判断而不是拿数据堆给用户
+AI 身份实体清理记录 2026-09-10
+AIToolkit
+AIToolkit click_screen 工具规格
+AIToolkit take_screenshot 工具规格
+AIToolkit type_text 工具规格
+AIToolkit 主题色前端实现
+AIToolkit 主题色后端与设置页
+AIToolkit 主题色重构验证结果
+AIToolkit 前端架构与路由纪律
+AIToolkit 可调主题色系统实现
+AIToolkit 太空殖民增量游戏
+AIToolkit 新增页面必须手动挂载三处
+AIToolkit 智能对话废弃
+AIToolkit 未提交路由改动易被抹掉
+AIToolkit 桌面 MCP 实现约定与安全模式
+AIToolkit 桌面 MCP 文件分工与依赖
+AIToolkit 桌面工具 MCP 实机验证结论 2026-09-29
+AIToolkit 桌面工具 MCP（截屏/点击/输入）
+AIToolkit 监控页折线图重写 2026
+AIToolkit 设备负载监控并入 MC 面板、独立手机监控页已删除
+AIToolkit·MC面板入口并入工具中心 2026-10-02
+AIToolkit·项目真实结构
+AIToolkit·项目规范
+AIToolkit主题色系统重构
+AIToolkit前端架构
+AIToolkit前端黑金主题重设计
+AIToolkit后端架构
+AIToolkit对话存储
+AIToolkit工具系统
+AIToolkit缓存系统
+AI主动记忆写入
+AI开发群星Mod教学视频企划
+AI系统架构
+AXIS
+AXIS·事实经历
+AXIS·偏好习惯
+AXIS·计划目标
+BOSS系统
+BR 等级面板 .gui 硬约束
+BR 等级面板 buttonText 直接绑变量显示数值
+BR 等级面板空位与 tab_bar 坐标
+BR 等级面板窗口与打开链
+BR等级UI
+BR等级面板UI基建（br_level_view.gui + button_effects）
+BR等级面板·effectButtonType 显隐机制（button_effects 的 potential）
+Blender 5.2 Action.fcurves 已移除（改用 layers/strips/channelbags）
+Blender 5.2 CompositorNodeGlare 插槽式用法
+Blender 5.x API 依赖：Action.fcurves 与 imp 移除
+Blender 5.x Action 无 .fcurves 与 slots 绑定
+Blender MCP execute_blender_code 返回非无损 JSON 的绕法
+Blender MCP result 字典不能放非法类型
+Blender MCP 上游 ahujasid/mcp-for-blender 能力
+Blender MCP 其他不可用项目清单
+Blender MCP 可选项目能力对比（截至 2026-09-21）
+Blender MCP 存盘后须重新打开复核
+Blender MCP 客户端工具测试结论
+Blender MCP 截图全黑的解决方法
+Blender MCP 截图全黑：窗口未激活，先跳转再截图
+Blender MCP 拼块渲染预览踩坑：BSDF_PRINCIPLED 查找与事后删相机灯光
+Blender MCP 接入
+Blender MCP 无窗口 mode_set 与多阶段脚本必须合并且存盘的教训
+Blender MCP 服务（本机沙箱）
+Blender MCP 渲染临时状态未恢复会写进 .blend
+Blender MCP 渲染后回存收尾顺序
+Blender MCP 渲染后回存文件的收尾清单
+Blender MCP 渲染预览踩坑：高光假破洞、发光过曝与旧引用 ReferenceError
+Blender MCP 生成多面体拼块脚本的校验陷阱
+Blender MCP 配置
+Blender MCP 项目 HoldMyBeer-gg/blend-ai 能力
+Blender MCP 项目 naab007/blender_mcp 索引级几何编辑能力
+Blender dissolve_limit 角度阈值：2.0 度是安全上限
+Blender io_pdx_mesh 动画（.anim）制作工作流
+Blender io_pdx_mesh 工具链
+Blender 多面体拼块生成做法（from_pydata）
+Blender 局部几何验证用重建匹配而非筛选测量
+Blender 截图落盘用 screenshot_area + temp_override
+Blender 拼块两片顶盖朝内属正常
+Blender 拼块合并键精度陷阱（round 7 位）
+Blender 拼块正确验收判据
+Blender 拼块相邻块共享棱比较陷阱
+Blender 拼块顶盖法线朝外判定陷阱
+Blender 插件 get_locators_info 父骨挂点姿势混用 bug 与 REST 正解
+Blender 构造 122 面体 GP(2,2) 的方法与验收数据
+Blender 法线蓝通道接发光节点接法
+Blender 编辑模式静默覆盖物体模式顶点改动
+Blender 节点插槽按 identifier 索引而非名字
+Blender 链接库数据块无法在宿主中修改保存
+Blender 预览 Stellaris 模型：骨架 pose_position 必须设 POSE
+Blender 骨骼继承旋转与继承缩放（use_inherit_rotation / inherit_scale）
+BuildFacilityAssembler
+BuildFacilityHandler
+BuildFacilityPanel
+C:/StellarisMod
+CLAUDE.md
+CONTENT_MAX_CHARS=400 实际丢弃 58.4% 正文
+CONTENT_MAX_CHARS=400 隐形保守常量案例
+CWTools·CW268引号报错
+CWTools·§B§G颜色码问题
+CargoTransfer
+Carrier Command 2 改数值 mod 制作方法
+ChatView.vue
+ChatView.vue归档位置修复
+ChatView.vue滚动修复
+Cherry Studio
+Cherry Studio reasoning_effort 与 DSH 思考强度 UI 缺失根因
+Colossus Auto Pilot 自动灭星器链路
+CommandBus
+D9.1 空间站基础框架
+DDS 转换工具路径与命令
+DSH /api 请求信任栅栏的判定规则与状态码
+DSH 0.1.5 session 文件名改 v3 致 token 插件漏扫
+DSH 0.1.5 插件适配 API 断点
+DSH 0.1.5-rc.3 安装 ERESOLVE：cordis 精确 4.0.2 撞 cordis-plugin-group 浮动 ^1.0.2
+DSH 0.1.7 上下文注入行被 isVisibleChatNode 隐藏
+DSH 0.1.7-rc.1 起 MCP 配置相关变更
+DSH 401 根因：start-web.py 轮询窗口错过 token
+DSH 401 附带风险：token 被日志截断后丢失
+DSH Agent 四种模式
+DSH MCP 服务器配置方法
+DSH MCP 配置文件位置与版本
+DSH MCP 配置的 !!js 表达式与热重载
+DSH PATH python.exe 坏条目导致 plugin_manager ENOENT
+DSH PATH 修复需重启后验证
+DSH PATH 历史重复条目去重清理（待做）
+DSH PATH 坏条目修复记录 2026-09-29
+DSH PATH 坏条目导致 plugin_manager ENOENT 根因
+DSH Web 开浏览器扩展后新建会话 403 2026-10-02
+DSH WebStorm MCP 稳定接管修复
+DSH cookie 密钥持久与 Host fence
+DSH cordis.patch.yml insert 块与顶层块覆盖语义
+DSH execute_terminal_command 吞美元符号的绕行（写成 .ps1 调用）
+DSH mcp-exa headers 的 !!js undefined 导致启动崩溃循环
+DSH memory-search 插件包化 2026-08-23
+DSH memory-search 改纯向量检索 2026-09-26
+DSH memory-search 设置tab 2026-08-24
+DSH opencode-go 手动添加 ox-alpha-free 2026-08-24
+DSH pi-ai 模型声明 reasoning 后 system 角色被换成 developer 2026-09-17
+DSH profile 漏键掉 schema 默认值的危害
+DSH profile 配置唯一来源收归顶层块（2026-09-26）
+DSH profile 配置文件多块同名键的坑 2026-09-25
+DSH profile 顶层块只写 disabled 属正确用法
+DSH pwsh 沙箱 grantWrite 故障与绕行
+DSH settings.yaml 正确字段：input 与 reasoningEfforts 2026-09-17
+DSH web 认证的 launch token 与 cookie 机制
+DSH workspace-write 下三种删除 API 均硬删
+DSH 凭据 refs 明文存盘不加密
+DSH 删到回收站应首次就提权 danger-full-access
+DSH 删除文件进回收站的可行路径（pwsh 会硬删）
+DSH 删除进回收站的两条可行路径
+DSH 启动器 ERESOLVE 修复的改动点与 resume 消毒分支
+DSH 启动器 npm 安装 Windows shell 修复
+DSH 启动器 scaffold 只钉版本号相等的条目，浮动 range 不被钉住
+DSH 启动器 start-version.py 版本管理与删除机制
+DSH 启动器修复：scaffold 时剔除 kernel 提供的 peer 包（KERNEL_PEER_PACKAGES）
+DSH 回收站删除的可靠验证方法（$I 计数）
+DSH 回收站删除须先受控测试再批量
+DSH 固定记忆注入间隔设置 2026-09-01
+DSH 子代理不可用实锤证据（抛错栈与 turn/end）
+DSH 子代理不可用已解决（2026-09-22）
+DSH 子代理不可用抛错栈
+DSH 子代理不可用根因：插件未声明 inject 就访问 agents
+DSH 子代理不可用的 turn/end 报错
+DSH 子代理不可用的修复：ctx.get("agents") 与 injectIntoSubagents
+DSH 子代理不可用的排除项与模型白名单独立限制
+DSH 子代理不可用的证据与 zstd 多帧读法
+DSH 子代理不可用（agents 未注入）2026-09-17
+DSH 子代理指定模型方法
+DSH 子代理记忆注入双向实测
+DSH 子代理默认用 hy3
+DSH 官方 key 计费事故 2026-09-09
+DSH 局域网 401 认证失效修复 2026-09-16
+DSH 局域网 IP 访问 401 现象
+DSH 局域网访问 crypto.randomUUID 修复
+DSH 插件删字段后 cordis.patch.yml 残留旧键须同步清理
+DSH 插件崩溃防护 memory-search+mcp-stable 2026-09-22
+DSH 插件生态
+DSH 本地插件 file: 依赖自引用隐患·待做
+DSH 沙箱 pip 安装与残留目录的坑
+DSH 沙箱下 Gradle 运行姿势
+DSH 沙箱下 python -m venv 失败
+DSH 沙箱下 steamcmd 需完整权限才能跑（2026-09-18）
+DSH 沙箱下建 venv 与装包的绕过方法
+DSH 沙箱下进程枚举被过滤，用性能计数器旁路
+DSH 沙箱拦回收站写入导致静默硬删根因
+DSH 沙箱查端口监听：不要用 Get-NetTCPConnection，用 netstat 或 Test-NetConnection
+DSH 沙箱网络：命令行 TLS 不通、Python urllib 可用
+DSH 沙箱进程可见性受限：查不到进程不等于进程不存在
+DSH 注入消息 source.kind 与前端渲染形态 2026-09-25
+DSH 派生子进程按 SENSITIVE_ENV_PATTERN 清洗 KEY 类环境变量
+DSH 版本目录 lockfile 决定浮动依赖是否漂移（rc.2 vs rc.3）
+DSH 版本隔离收工 2026-09-08
+DSH 版本隔离系统 Python 化 2026-09-08
+DSH 版本隔离系统完善 2026-09-08
+DSH 环境变量来源与 loadLayeredEnv 分层加载
+DSH 系统提示词开头英文来源与中文化落点
+DSH 聊天与网页搜索共用 DEEPSEEK_API_KEY 凭据 ref
+DSH 记忆注入改到系统提示词最前的可行性 2026-09-24
+DSH 设置页报 settings service is absent：旧版 dsh-settings 被禁用 2026-10-02
+DSH 设置页面扩展机制
+DSH 输入框记忆开关按钮 2026-09-01
+DSH·固定记忆注入机制
+DSH联网搜索走官方DeepSeek key问题
+DSH部署
+DailySettlementState
+DeepSeek Harness
+Document Archiving
+EXA_API_KEY 与 DeepSeek 凭据互不干扰
+Exa MCP 地址与 headers
+Exa MCP 工具与 key 位置及兜底
+Exa MCP 接入配置与 EXA_API_KEY 存放位置
+Exa MCP 配置
+Exa key 轮换提醒
+FacilityBuildCosts
+FastMCP 混合内容返回机制
+G0 扫描建设重构
+G0 验收整改
+G1.1 最小 CommandBar
+G1.2 命令结果反馈
+G2.7 工业快照接入
+G:\ai\deepseek\lan-proxy.js
+G:\ai\llama
+G:\ai\llama CUDA 后端无法加载与过滤驱动排查 2026-08-21
+GUI_显隐机制
+Galaxy_Visualization_Project
+Git 提交前安全检查规范
+GitHub Copilot
+GraphCanvas.vue
+GraphCanvas.vue树状图重写
+GraphForce.vue
+GraphView.vue
+HP Victus 16-d1 内存频率事实
+HUD ViewIndicator
+InGameHudScreen
+IndustryRegistry
+JetBrains MCP 语法检查的路径要求与探针盲区
+Jev 决策模型（TypeSafe System One）
+LX_100 老练特质加成改由专用特质承载（方案）
+LocalInventory
+MAW 可吞的 17 个球体行星类
+MAW 可吞的 6 个非球体人工结构类
+MAW 展开链的行星类公共触发器
+MAW 第一道门槛与 colonizable_planet 链
+MAW 选不中的行星类
+MCP 内联超时不中断，重计算要走 _bl_exec.py
+MCPLAY tools 工具集
+MC服务器同步项目
+MC服务器同步项目结构
+MC服务器面板布局重构 2026-08-20
+MC面板-命令行长上限-2026-08-30
+MC面板RCON与spark排查终稿 2026-08-20
+MC面板一键开关服功能删除 2026-08-20
+MoveShipHandler
+NVIDIA Model List Update Attempt 2026-08-24
+NationSpawnService
+OfficialMarket
+OpenJev 开源决策模型权重与显卡要求
+PLAY 联机合集与 LX_100 的同步关系
+PVE刷敌 br.802/803 死代码删除
+PVE刷敌 br.840 生成链三步锚点
+PVE刷敌 br.840 空星系判定与星基陷阱
+PVE刷敌 周目重置补清 br_pve_spawn_mark
+PVE刷敌 年度突击 br.840 改领地边境刷
+PVE刷敌 猎杀目标白名单筛选
+PVE刷敌 猎杀筛选写入位置与未筛项
+PVE刷敌 进星系刷敌 flag 化（br.804/br.801）
+PVE刷敌 进星系刷敌仅空星系才刷（2026-09-01）
+PVE刷敌系统
+PVE设计清理-移除自定义区段
+PhoneMonitorView 科幻美化
+PhoneMonitorView.vue
+PlanetInfoAssembler
+PlanetInfoViewModel
+PlanetPositionResolver
+PlanetScanStateCodec
+PlanetSurfaceStateCodec
+PowerShell Get-Content -Raw 写回会双重编码损坏 UTF-8 中文文本（2026-09-17）
+PowerShell Out-File utf8 写 commit 消息带 BOM
+ProcessingFacility
+ProductionSettlementService
+Python ast 偏移量是 UTF-8 字节偏移（按字符切片会切坏中文源码）
+Quaternion.angle 在 float32 下的 0.04° 精度地板（动画测量陷阱）
+Qwen3-4B Vulkan 路径生成极慢 5 t/s
+RecipeRepository
+SC2 国服街机内容依赖 HTTPS 绕代理
+STELLARITE_BEAM 数值（weapon_components.csv:166）
+Save Game from Pause Menu
+ScanPlanetHandler
+SelectionService
+SettingsView.vue
+SetupPlayerHomeCommand
+ShipMoveController
+Sins2贴图转群星工作流
+Special Effects Beautification mod 项目概览
+Special Effects Beautification 弹丸实体弹改造（2026-09-20）
+Special Effects Beautification 护盾帝国色诊断实验（2026-09）
+StarAxis AI核心专精决策
+StarAxis Bloom 太空场景调参
+StarAxis D8 资金与市场实现
+StarAxis D8 资金与市场系统实现
+StarAxis G0 验收审查 2026-08-10
+StarAxis G2 元素化生产第一阶段
+StarAxis HUD 侧栏落地（2026-08-17）
+StarAxis HUD 原型 HTML 化（2026-08-17）
+StarAxis LOD 图标系统
+StarAxis StarShader uniform 写入时机与 glUniform4f 坑
+StarAxis UI 系统
+StarAxis gdx-vfx 无深度附件教训与修复
+StarAxis 六处手写着色器清单
+StarAxis 升级候选库 gdx-gltf 与 gdx-vfx
+StarAxis 单机本地玩家上下文修复 2026-08-16
+StarAxis 启动器
+StarAxis 官方空间站 UI 完善 2026-08-15
+StarAxis 异步世界生成
+StarAxis 恒星着色器三次全黑修复链
+StarAxis 恒星着色器最终交付五件
+StarAxis 恒星着色器遗留候选
+StarAxis 手写 Shader 清单与升级调查
+StarAxis 探索者在线游戏方向
+StarAxis 方向切换 2026-08-11
+StarAxis 构建沙箱适配
+StarAxis 渲染升级阶段二三待定
+StarAxis 渲染器与 libGDX 版本环境
+StarAxis 渲染画质阶段一 gdx-vfx 接入
+StarAxis 渲染系统
+StarAxis 真实时间事件经济
+StarAxis 程序化恒星着色器
+StarAxis 空间站交互窗口
+StarAxis 空间站玩家库存口径
+StarAxis 空间站窗口 UI 放大与点击修复 2026-08-17
+StarAxis 空间站窗口市场主界面改造 2026-08-15
+StarAxis 空间站系统
+StarAxis 行星地表状态存档
+StarAxis 设计决策
+StarAxis 资金与市场系统
+StarAxis 阶段一 gdx-vfx 后处理接入
+StarAxis 项目
+StarAxis 项目内路径隔离整改 2026-08-10
+StarAxis-3D架构迁移策略
+StarAxis-HUD设计方案
+StarAxisGameRuntime
+Steam 游戏库数据获取（licenses_print 与本地 acf）
+Stellaris .anim 位移不要做在 armature 物体或 root 骨上（root 不带动蒙皮网格）
+Stellaris .anim 位移必须写在采样流里（恒定通道被压掉后游戏不生效）
+Stellaris .anim 只能驱动骨骼
+Stellaris .anim 整体位移与局部轴摆动的离线叠加改法
+Stellaris .anim 整体位移的 Blender 换算公式
+Stellaris .anim 文件头 fps/sa 与二进制解析偏移
+Stellaris .anim 时长机制与 animation_speed 字段
+Stellaris .anim 缩放通道必须每骨 1 分量（非均匀缩放引擎不认）
+Stellaris .asset/.gfx 覆盖规则与动画映射链路
+Stellaris .gfx / .asset 注册分工与 entity 动画链（2026-09-17 实测）
+Stellaris .gfx 顶层只能有 objectTypes
+Stellaris .gui 进度条无法绑定脚本变量
+Stellaris .gui 进度条无法绑定脚本变量（分段假条方案）
+Stellaris .mesh locator 挂点坐标算法（文件空间↔骨局部）
+Stellaris .mesh 导出与球体 Voronoi 切割的四个硬约束（2026-09-17 实测）
+Stellaris .mesh 导出两条硬约束：材质需 PDX shader 属性 + 必须平滑着色
+Stellaris .mesh 的 c_body 包围盒 shape（预览渲染必须隐藏）
+Stellaris 100段进度条方案状态（仅记录未实施）
+Stellaris 100段进度条方案（1%精度·effectButtonType条件显隐）
+Stellaris 4.5 对本机 40 个自有 mod 的影响扫描（git 实测）
+Stellaris 4.5 政策系统改动（git 实测）
+Stellaris 4.5 更新·AI与经济计划
+Stellaris 4.5 更新·作用域与事件
+Stellaris 4.5 更新·修正与定义项
+Stellaris 4.5 更新·可交易行动与物种
+Stellaris 4.5 更新·扫描本机mod影响
+Stellaris 4.5 更新·派系与伦理
+Stellaris 4.5 更新·舰船与巨型结构
+Stellaris 4.5 更新·触发器与效果
+Stellaris 4.5 更新日志（总索引）
+Stellaris 4.5 非政策改动与目录重构（git 实测）
+Stellaris GUI size 语法：buttonType 用 x/y，containerWindowType 用 width/height
+Stellaris GUI 元素按名覆盖（main.gui / maingui_left_bar_buttons）
+Stellaris LIOS 后读取生效与 zz_ 前缀
+Stellaris MIA 提前召回风险与类型选型
+Stellaris MIA 期间表现与舰队级粒度
+Stellaris MIA 的 on_fleet_went_mia 与回归侧无钩子
+Stellaris Mod MCP路径映射
+Stellaris Mod 语法检查工作流
+Stellaris Mods
+Stellaris Shader merge 兼容性补丁
+Stellaris add_modifier 挂 static_modifier 的 mult 单位换算
+Stellaris add_modifier 重复挂导致永续与独立名方案
+Stellaris add_situation_progress 读取国家变量的写法
+Stellaris ai_minister 不写则 AI 帝国忽略该动作
+Stellaris animation event 节点按帧触发点位特效
+Stellaris animation 定义必须进 .asset
+Stellaris animation_blend_time 是过渡时间不是速度系数
+Stellaris any_fleet_in_system 把恒星基地算作舰队
+Stellaris attach 子实体机制
+Stellaris automation tooltip 不支持动态命令
+Stellaris beam_start 哑声明与真触发分工
+Stellaris beam_start 是引擎硬编码开火挂钩
+Stellaris behemoth 定义 combat_moving 仍不切是根因判据
+Stellaris bioship_growth_progress_required 原生成长条限制
+Stellaris br_dominator_level_panel 门槛不一致实例
+Stellaris br_star_explosion.asset 中 force0 未引用
+Stellaris button_effects 作用域规则（from = 玩家国家）
+Stellaris civic icon 字段与 modification 块形式
+Stellaris civic potential always = yes 让四类整体共享同一理念
+Stellaris civic swap_type 换名实测与政体判定触发器
+Stellaris civic swap_type 的 name 字段可换名
+Stellaris civic 仅开局可选的 modification 写法
+Stellaris civic 锁死与门控字段（modification/playable/has_civic）
+Stellaris common/colors 随机调色板
+Stellaris component_templates 改名无效需同路径整份替换
+Stellaris constants.fxh 全局光照常量
+Stellaris country_naval_cap_mult 语义
+Stellaris country_types 的 faction neutral 字段
+Stellaris create_ambient_object 实际可用参数清单
+Stellaris create_ambient_object 朝向关联与光束/命中写法
+Stellaris create_ambient_object 来源关联与可用字段（2026-09-16 原版全量核对）
+Stellaris create_fleet settings 与舰队状态栏显示
+Stellaris create_ship 里要写 graphical_culture
+Stellaris defined_text 不能直接当 tooltip 值（须包本地化键用方括号引用）
+Stellaris defined_text 分支语法
+Stellaris descriptor supported_version 合法写法（"*" 判 Invalid）
+Stellaris effectButtonType 叠放拦截鼠标事件
+Stellaris entity cull_radius 剔除半径：模型超出镜头消失的原因
+Stellaris entity state 同族字段 state_time/next_state/chance
+Stellaris entity state 的 animation_speed 字段
+Stellaris entity 字段依据只能从 asset 注释与源码找
+Stellaris entity_scale_to_size 下父实体不写 cull_radius
+Stellaris event target 局部与持久之分
+Stellaris global_ship_designs手动实例化绕过组件限制
+Stellaris gobble_planet_gfx windup 纯等待与修法
+Stellaris has_automation_setting 只作用于选目标期间
+Stellaris hyperlane 超空间线着色器
+Stellaris io_pdx_mesh 导入导出能力
+Stellaris kaiju 的 beam_start 方向相反
+Stellaris kaiju_gobble 待实测项
+Stellaris kaiju_gobble 星球吞噬落地清单
+Stellaris locator 点位机制与可动武器做法
+Stellaris map_modes 着色逻辑数据入口
+Stellaris meshsettings 只能写一处
+Stellaris mod 不能新增着色器文件，只能覆盖
+Stellaris mod 内灭星器现成范例文件清单
+Stellaris mod 冲突检查工具 modtest 位置
+Stellaris mod 冲突检查工具工坊物品根
+Stellaris mod 冲突检查工具目录结构
+Stellaris mod 冲突检查工具（C:\StellarisMod\modtest）
+Stellaris mod 冲突检查工具（C:\StellarisMod\工具\mod冲突检查）
+Stellaris mod 双环轨道 ring_122：UV 与贴图现状（2026-09-21 实测）
+Stellaris mod 备份文件会被引擎加载（禁止放 mod 目录内）
+Stellaris mod 检查器 2026-09-29 止状态
+Stellaris mod 检查器交互与删除功能
+Stellaris mod 检查器分发形态
+Stellaris mod 检查器已知坑
+Stellaris mod 检查器扫描核心五层
+Stellaris mod 检查器测试与报告回归锚
+Stellaris mod 检查器界面与三类互抢挂树
+Stellaris mod 用 SteamCMD 上传创意工坊
+Stellaris modifier 核实: ship_military_cost_mult 与 naval_cap_mult
+Stellaris modtest MERGE 语义修复 v2.3
+Stellaris modtest 已知坑清单
+Stellaris modtest 已知基线漂移
+Stellaris modtest 测试与变异验证
+Stellaris modtest 目录结构
+Stellaris modtest 遗留项
+Stellaris mod组件必须写 component_set
+Stellaris on_actions 属 MERGE 的三份依据
+Stellaris pdxmesh file 可引用原版路径
+Stellaris planet_destruction_gfx 相位时长（光束只闪一下的坑）
+Stellaris planet_hit_entity 原版惯例纯粒子载体
+Stellaris planet_killer 灭星武器机制与改造要点
+Stellaris portal_holder 空壳国属性
+Stellaris restorescene.shader 可改源码
+Stellaris script_value 乘法语义与 display 命令精简
+Stellaris script_value 能力边界：五种运算，不支持 if
+Stellaris scripted_action chance 表两类不报错的坑
+Stellaris scripted_action cooldown 自点击起算（勿叠flag冷却）
+Stellaris scripted_action on_completed 作用域与 from.controller
+Stellaris scripted_action on_queued 即时触发钩子
+Stellaris scripted_action 三个不可依赖的字段
+Stellaris scripted_action 三个动画字段与触发时机
+Stellaris scripted_action 五个 on_action 钩子时机
+Stellaris scripted_action 作用域与事件派发类型
+Stellaris scripted_action 入口的双重门槛陷阱（button_visible vs 事件 trigger）
+Stellaris scripted_action 其余字段与 script_value mult 语义
+Stellaris scripted_action 动画字段值按 .gfx 动画 id 校验
+Stellaris scripted_action 动画字段指向 entity state 名
+Stellaris scripted_action 同槽互斥与船 flag 分流
+Stellaris scripted_action 字段全集（上）
+Stellaris scripted_action 字段全集（下）
+Stellaris scripted_action 技能组实现要点
+Stellaris scripted_action 指令时长 required_progress 与 cooldown
+Stellaris scripted_action 数量上限与 slot 取值范围
+Stellaris scripted_action 真打断只能用 situation
+Stellaris scripted_action 读施放方与读本舰队状态
+Stellaris scripted_action 长动作 important 与引导条三件套
+Stellaris set_event_locked 会挡住舰队自身订单（2026-10-01 实测）
+Stellaris set_event_locked 舰队无法被攻击（EVENT_LOCKED_FLEET）
+Stellaris set_mia 核心效果与 MIA 类型枚举
+Stellaris set_mia 舰队失踪放逐机制
+Stellaris set_planet_entity 受行星倾斜规则影响
+Stellaris set_planet_entity 可直接传行星类名
+Stellaris shadow.fxh 可改字面量与分辨率上限
+Stellaris ship_military_cost_mult 判定范围与本地化检索陷阱
+Stellaris ship_military_cost_mult 存在性与语义
+Stellaris ship_size entity 两段式结构
+Stellaris ship_size entity 字段与区段实体渲染规律
+Stellaris ship_size entity 字段两种错误
+Stellaris ship_size 上不要设 graphical_culture
+Stellaris size 用在 buttonType 报 Malformed 但不阻塞开窗
+Stellaris tooltip 随状态变文本的两层写法
+Stellaris uses_naval_capacity 决定舰队状态栏数字形态
+Stellaris uv_animation shader 流光
+Stellaris war_begun_num_fleets_gone_mia 与开战强制 MIA
+Stellaris wiki 全目录覆盖规则表（Common folder 总表，160 个目录）
+Stellaris windup_entity 属武器引导期
+Stellaris 一次性 scripted_effect 内联进调用事件
+Stellaris 不可被攻击应优先 set_event_locked
+Stellaris 不可被攻击真开关是 set_event_locked
+Stellaris 事件修改ship_size限制
+Stellaris 事件文件必须声明 namespace
+Stellaris 余烬战列舰（ember_battleship）移动特效实现链路
+Stellaris 停掉舰队托管：无开关接口，只能把 ai.weight 打成 0
+Stellaris 光束弹改实体弹（projectile_gfx_beam → ballistic entity）
+Stellaris 光照不可改部分
+Stellaris 光照可改性未验证项
+Stellaris 光照整文件覆盖的维护成本
+Stellaris 光照系统可改性（后处理/光源表/着色器常量）
+Stellaris 克隆利维坦动画注册两条路
+Stellaris 免伤相关字段全库不存在
+Stellaris 全局事件目标用 @作用域后缀隔离
+Stellaris 全屏透镜实验回退状态与开关
+Stellaris 全屏透镜水印实现
+Stellaris 全屏透镜水印实验结论：画面与数据争用同一 RGB
+Stellaris 全屏透镜水印实验诊断技法（swizzle 分带）
+Stellaris 全屏透镜水印实验（已封存）
+Stellaris 全屏透镜水印方案未采用的理论选项
+Stellaris 具名光源引用与脉动动画
+Stellaris 具名光源表 gfx/lights/*.asset
+Stellaris 分段假条做法（effectButtonType + check_variable）
+Stellaris 分段假条取整误差与刷新时机
+Stellaris 分段假条挂载位置两选（growth_interface / custom_state_message）
+Stellaris 分段假条精度瓶颈与百分比变量做法
+Stellaris 分段进度条可压到 101 个元素
+Stellaris 利维坦官方中文名
+Stellaris 利维坦技能变量的施放国作用域限制
+Stellaris 利维坦骨架实体 asset 路径
+Stellaris 加自定义 shader 必须整文件覆盖 pdxmesh.shader
+Stellaris 动画只能绑骨骼及点位/attach/uv_animation 机制
+Stellaris 动画导出前须把骨架设为 active
+Stellaris 动画移动点位正路
+Stellaris 动画通用知识
+Stellaris 动画重建必须从原始备份当源文件
+Stellaris 区段实体渲染其余规律
+Stellaris 单换护盾 mesh 改不了椭圆形态
+Stellaris 原版 border.shader 4.5.0 实测锚点
+Stellaris 原版 star_eater 巨构模型结构
+Stellaris 原版守卫者清单与可玩家化限制
+Stellaris 原版引擎通用知识
+Stellaris 原版无升温型灭星器组件
+Stellaris 原版焚天神兵吞恒星链路先例
+Stellaris 原版舰船发光用法线贴图蓝通道
+Stellaris 原版舰船模型目录结构、译名反查与实测比例
+Stellaris 原版黑洞实体三个 attach 层
+Stellaris 原版黑洞实体组装与主体层
+Stellaris 原版黑洞渲染实现
+Stellaris 变量 tooltip 作用域限制
+Stellaris 同 key 覆盖：文件名字符序与目录语义（与加载顺序独立）
+Stellaris 同路径整份替换的代价与插件误报
+Stellaris 后处理 pass 拿不到物体屏幕位置
+Stellaris 后处理链顺序与暴露参数
+Stellaris 吞噬碎片 pdxmesh scale 为 1.0
+Stellaris 噬星者 windup/total_fire_time 最终值
+Stellaris 国家地图填充色取国旗主色
+Stellaris 天空盒与星系背景（worldgfx）可改性
+Stellaris 存档取证：.sav 结构与扫描方法
+Stellaris 守卫者改玩家舰的槽位模板不能用带炮塔的
+Stellaris 守卫者模型改玩家舰的渲染要点
+Stellaris 定义覆盖策略 FIOS/LIOS 与文件名排序
+Stellaris 定义读取顺序按文件名 ASCII 排序
+Stellaris 封权 modifier 必须排在加法项之后
+Stellaris 封权窗口兜底标记只用 set_timed_fleet_flag
+Stellaris 屏幕空间扭曲可行性（水印方案）
+Stellaris 巨像类武器时长单位是天
+Stellaris 巨兽吞噬星球粒子：力心锚点与跟随舰船方案（hjsbfxr，2026-09-16）
+Stellaris 已启用 UI mod 对 HUD 容器的覆盖冲突
+Stellaris 帝国换色机制与护盾能否吃色
+Stellaris 带 automation 的 scripted_action 必须有 ai 块
+Stellaris 引力透镜采样要点
+Stellaris 恒星改造手段全集（光谱/毁星/温度链与副作用）
+Stellaris 战争迷雾恢复手段与 TI 机制
+Stellaris 战争迷雾程序化机制
+Stellaris 扁平 automation_priority 在 4.5.1 失效
+Stellaris 手 key 摆动三坑：多轴帧位并集 / 四元数归一化 / 四肢去同步（kaiju open 2026-09-16）
+Stellaris 技能 tooltip defined_text 与 script_value 计算
+Stellaris 技能 tooltip 文案格式与排版
+Stellaris 技能 tooltip 显示动态数值
+Stellaris 技能 tooltip 直接引用变量写法
+Stellaris 护盾 .mesh 内部材质块结构
+Stellaris 护盾 defines 实体名单入口
+Stellaris 护盾 mesh 是平贴片形态由顶点着色器给
+Stellaris 护盾 shader 拿不到国家色
+Stellaris 护盾三层改法与影响面
+Stellaris 护盾受击效果资源链与可改性
+Stellaris 护盾受击粒子链
+Stellaris 护盾实体与 mesh 定义链
+Stellaris 护盾改色结论
+Stellaris 护盾无遮罩可用 nonormal/nospec 仅 176 字节占位
+Stellaris 护盾无骨限制属误判
+Stellaris 护盾替换三种改法
+Stellaris 护盾本机 io_pdx_mesh 工具链
+Stellaris 护盾着色器与 Effect 清单
+Stellaris 护盾粒子也不吃国家色
+Stellaris 护盾触发链三重入口按名
+Stellaris 护盾贴图文件规格
+Stellaris 护盾贴图绑在 .mesh 材质块非着色器
+Stellaris 护盾资源链未验证项
+Stellaris 按钮入口的双重门槛（button_visible 与事件 trigger）
+Stellaris 换色机制靠引擎注入 PrimaryColor
+Stellaris 插件警告不能当覆盖生效判据
+Stellaris 改 mesh 与在模型上做护盾效果的可行性
+Stellaris 改 mesh 未验证项
+Stellaris 改动画快慢与时长该改哪里
+Stellaris 政体判定用 has_authority 不用 authority value
+Stellaris 整体位移应加在 root 子骨（torso/spine1）
+Stellaris 日志位置与诊断手段
+Stellaris 星球吞噬特效：环境物体方案与行星倾斜规避（hjsbfxr，2026-09-17）
+Stellaris 星系背景（星空）渲染机制
+Stellaris 模组编辑环境坑
+Stellaris 每 shape 骨骼上限 50（2026-09-17 崩溃定位）
+Stellaris 灭星器 locatorname 只决定特效发射位置
+Stellaris 灭星器 planet_destruction_gfx 整体可自定义
+Stellaris 灭星器 working / working_looping 状态机
+Stellaris 灭星器两项未验证（can_destroy_stars 细节与 scripted_action 类推）
+Stellaris 灭星器充能期星球侧特效（on_action _queued + ambient_object）
+Stellaris 灭星器冷却用 set_timed_country_flag 实现
+Stellaris 灭星器只是触发器，效果全由回调事件决定
+Stellaris 灭星器吞噬白名单不在 gfx 与组件里
+Stellaris 灭星器吞噬白名单在 planet_killers 触发器文件
+Stellaris 灭星器命令触发时机与「巨兽到位」判定（2026-09-18）
+Stellaris 灭星器回调事件类型用 carrier_event
+Stellaris 灭星器回调作用域（this/from 与 fromfrom.owner）
+Stellaris 灭星器开火期间免疫战斗状态切换
+Stellaris 灭星器时机改动清单 2026-09-14
+Stellaris 灭星器特效时机挂钩 beam_start
+Stellaris 灭星器链路五件套之一：section component_slot
+Stellaris 灭星器链路五件套之二至五
+Stellaris 灭星器（planet killer）允许吞噬类型：权威定义与展开（2026-09-18）
+Stellaris 特殊舰船 122面动态外壳 + 菱形核心舰体设计
+Stellaris 特殊舰船核心舰体的分段骨架与结构展开动画
+Stellaris 环境物体动画不受游戏暂停控制（引擎固有行为）
+Stellaris 环境物体反查作用域与销毁写法
+Stellaris 环境物体无原生 source/owner 字段
+Stellaris 环境物体是否跟随舰船（待实测）
+Stellaris 环境物体朝向与坐标基准：不设朝向 = 游戏基准坐标，+Y 为上
+Stellaris 环境物体脚本关联三条路
+Stellaris 环境物体默认水平且碎片位移写 Blender +Z
+Stellaris 现成 EmpireColor Effect 可复用
+Stellaris 理念图标外框形状与高分辨率可行性
+Stellaris 理念图标规格与 AI 生图线宽陷阱
+Stellaris 理念图标规格：29x29 未压缩 A8R8G8B8
+Stellaris 理念图标视觉语言（八角形+青绿+镂空符号）
+Stellaris 用技能切循环动画状态不可靠（实机结论）
+Stellaris 用旁路入口验证窗口本身的排障手法
+Stellaris 着色器 modding 基础（gfx/FX）
+Stellaris 着色器引用方式（meshsettings/Includes）
+Stellaris 着色器文件格式与位置
+Stellaris 着色器热重载控制台命令
+Stellaris 着色器编译缓存与失败日志格式
+Stellaris 着色器贴图槽编号表
+Stellaris 粒子 force amount 负吸引正排斥与引用写法
+Stellaris 粒子 pdxparticle 注册与吸力做法
+Stellaris 粒子常亮与清理机制（duration=-1 / keep_particle）
+Stellaris 粒子方向控制：静止生成+力场（优于 velocity_pitch）
+Stellaris 经验条挂载位置两选（growth_interface / custom_state_message）
+Stellaris 脚本参数替换不能加引号
+Stellaris 脚本文档本机路径与修正值读取能力
+Stellaris 自定义 shader 验证工作流
+Stellaris 自定义实体缺 working 状态则灭星器无动画
+Stellaris 自定义着色器可用常量与环境立方图
+Stellaris 自定义舰种需自带反应堆与推进器
+Stellaris 舰船位置吸引环境物体粒子的做法
+Stellaris 舰船光照链路 tiled_pointlights
+Stellaris 舰船实体排查手段
+Stellaris 舰船本体护盾原版先例
+Stellaris 舰船模型两段式（ship_size 空网格 + 区段 entity）
+Stellaris 舰船血量/护盾/装甲百分比触发器名
+Stellaris 舰队不可攻击机制：国家类型所有权（传送门原型）
+Stellaris 舰队不可被攻击无免伤字段
+Stellaris 舰队名与舰船名固定为本地化键
+Stellaris 舰队自动化与灭星器订单：queue_actions destroy_planet
+Stellaris 舰队自动托管机制：仅驱动 scripted_action
+Stellaris 舰队视图按钮由舰种 class 决定（利维坦隐藏母港/担任前卫）2026-10-02
+Stellaris 英雄舰技能槽入口按钮（scripted_action slot/shortcut）
+Stellaris 英雄舰经验与利维坦成长术语区分
+Stellaris 英雄舰经验变量与升级阈值
+Stellaris 英雄舰经验文本显示现状
+Stellaris 英雄舰经验文本栏零风险替代
+Stellaris 蒙皮不吃 root 骨平移（引擎行为与证据）
+Stellaris 蒙皮网格不跟随 root 骨平移（整体位移要加在躯干骨上）
+Stellaris 行星吞噬 on_action 分支陷阱
+Stellaris 行星地表 shader 选择
+Stellaris 行星碎片尺寸换算（环境物体 vs set_planet_entity）
+Stellaris 覆盖 pdxmesh.shader 的影响面与冲突
+Stellaris 覆盖胜负的 error.log 判读
+Stellaris 让护盾吃国家色的做法
+Stellaris 调色 LUT 与连带影响
+Stellaris 边界 SDF 距离场机制
+Stellaris 边界 mod 工坊搜索陷阱
+Stellaris 边界 mod 社区改法自述
+Stellaris 边界与星钉 defines 常量
+Stellaris 边界与领土着色 mod（创意工坊）
+Stellaris 边界生成开关 generate_borders
+Stellaris 边界着色 mod 均为整文件覆盖 border.shader
+Stellaris 边界着色 mod 未实机验证
+Stellaris 银河地图 UI 层贴图可改
+Stellaris 银河地图任务前提纠正
+Stellaris 银河地图可改与硬编码边界
+Stellaris 银河地图渲染与领土着色链路
+Stellaris 银河地图结论未实机验证
+Stellaris 银河底图引擎硬编码
+Stellaris 隐形实体必须有几何体
+Stellaris 隐形实体用纯黑贴图加色 shader
+Stellaris 零门槛光照设置（settings.txt）
+Stellaris 静止(零采样)动画的做法与验证
+Stellaris 领袖特质多 triggered_modifier 分流与自动授予
+Stellaris 骨名唯一与每 shape 50 骨上限
+Stellaris 黑洞后处理层 worldgfx 参数
+Stellaris 黑洞引力透镜广告牌 Effect 定义
+Stellaris 黑洞核心像素着色器 PixelPdxMeshBlackHole 无光线偏折
+Stellaris 黑洞着色器项目（已终止）
+Stellaris 黑洞自定义着色器实现
+Stellaris原版AI控制系统
+Stellaris原版·Armada舰队群（未启用机制）
+Stellaris原版目录
+Stellaris组件限定舰种机制（size_restriction vs potential）
+System View Hover UI
+TEMP 下 pip 残留不要强行清理
+ToastWidget
+UiWindowManager
+VERSION-ISOLATION.md
+VectorScrollPane
+Voxel4x ESC 设置界面 2026-08-24
+Voxel4x 方块粒度统一改造 2026-08-24
+Voxel4xView 锚点驱动生成修复 2026-08-24
+WebStorm MCP 不校验作用域切换合法性
+WebStorm MCP 地址与 header
+WebStorm MCP 插件路径与接管行为
+WebStorm MCP 校验使用注意五条
+WebStorm MCP 规范的文档同步与目录
+WebStorm MCP 语法校验使用规范（2026-09-18）
+WebStorm MCP 配置
+WebStorm P社语法插件
+WebStorm Stellaris 插件误报：custom_state_loc_prefix
+WebStorm edit 工具会剥掉本地化 yml 的 UTF-8 BOM
+Windows PowerShell 5.1 脚本踩坑
+WorkBuddy MCP 配置文件
+WorkBuddy 内部问题：模型爱把记忆和文档写成带符号的报告体（2026-09-17）
+WorkBuddy 删除文件的可行姿势
+WorkBuddy 删除文件的自动备份机制
+WorkBuddy 本机环境坑
+WorkBuddy 环境坑 - PowerShell 删除拦截
+WorkBuddy·子代理 model 参数
+WorldState
+Z轴分层系统
+_disabled目录迁移
+_plugins git 仓库纳入与忽略清单
+_plugins git 回退能力字节级实测
+_plugins 下 _backup 副本删除记录 2026-09-26
+_plugins 仓库行尾约定 .gitattributes eol=lf
+_plugins 目录 git 化建仓与动因
+_plugins 目录已 git 化 2026-09-26
+ai_budget
+alpha_curve限制
+api/graph.py
+asset编辑安全准则
+attitudes
+aw.rainplay.cn:30617
+bkmgo level.dat overworld 生成器改字符串引用
+bkmgo skylands 移除后存档打不开
+bkmgo 修复效果：旧区块保留新区域回大陆
+bkmgo 修复验证与备份
+bkmgo 启动需 Java 21
+bkmgo 服务器 skylands 移除修复
+blender-mcp 包
+br.11 战斗减速分析教训：既有覆盖不得说成缺陷，必修与可选不得打包
+br.1129
+br.1130
+br.3 变量初始化事件
+br.700 PVE出生点重写
+br.702 PVE初始化
+br.799 月度安全网
+br.840 生成链改动注释超长
+br.915 刷敌量级过载修复（除数调为 100/200/400）
+br.915 星基生成需手动实例化设计
+br.915 星基配置恢复原始堕落擎天堡版
+br.915裂隙生成与刷敌Bug 2026-08-25
+br.950-957 周目事件
+br.957
+br_arkship_actions.txt 方舟自动化失效（automation_priority 扁平旧写法）
+br_crisis_create_fleet flag三段式
+br_crisis_spawn_effects.txt
+br_cycle_events.txt
+br_cycle_strength_buff
+br_dominator_regen_charge 同步修复
+br_harvest_explosion particle
+br_judgment_suppression
+br_level_ui_buttons.txt
+br_level_ui_hero_skill_buttons.txt
+br_level_ui_hero_skill_loc.txt
+br_level_ui_l_simp_chinese.yml
+br_level_ui_loc.txt
+br_level_view GUI
+br_level_view.gui
+br_level_view_option.gui
+br_pve_enemy_spawn_rings.txt
+br_pve_intensity 压制姿态 upkeep
+br_pve_intensity 局势基础设定与永久性
+br_pve_intensity 强度换算链公式
+br_pve_intensity 控制手段现状（仅 3 approach）
+br_pve_intensity 月增与姿态系数
+br_pve_intensity 本地化与启动事件
+br_pve_intensity 视觉阶段与 BOSS 触发
+br_pve_intensity 购买力与定价量级
+br_pve_intensity 进度条总长公式
+br_ship_designs.txt
+br_shrink_paused
+br_star.mesh 是早期坏产物待删
+br_star_destroyer_effect_gfx
+br_star_eater_hit_entity
+br_total_intensity 年度汇总机制
+br_total_intensity 驱动刷兵数量
+br_vanguard 6 个动画文件的帧数帧率与字节数
+br_vanguard asset 的 WebStorm 误报与探针验证
+br_vanguard shape 名必须是下划线版（clean_name）
+br_vanguard 动画生成脚本与自检备份
+br_vanguard 动画骨名唯一化适配做法
+br_vanguard 区段与舰种改动（含旧设计失效）
+br_vanguard 变形技能 deploy/stow 实现
+br_vanguard 焚天神兵模型 gfx 侧（自建 pdxmesh 与动画注册）
+br_vanguard 焚天神兵武器挂点导出结果
+br_vanguard 焚天神兵武器挂点朝向与绑骨定案
+br_vanguard 状态机（idle/working/stow/death）
+br_vanguard 英雄舰焚天神兵模型（2026-09-18）
+br_vanguard_star_eater.asset 的实体与挂点引用
+claude.md 常用规则与路径约定
+cmd /c 条件链 if not exist X mkdir X && 后续命令整链跳过且返回 0
+country_focus
+country_types
+create_ambient_object 的 duration 单位是天
+create_ambient_object 的 location 可用舰船
+defined_text 非舰队作用域可能取不到 owner.lev_growth
+defines
+docs/05-游戏设计/探索者定位与核心循环.md
+dsh 插件故障升级为启动失败的三条链路 2026-09-21
+dsh-mcp-monitor 状态面板
+dsh-mcp-stable install.mjs findExistingUrl 覆盖稳定端点缺陷
+dsh-mcp-stable install.mjs 修复五步
+dsh-mcp-stable install.mjs 修复验证
+dsh-mcp-stable install.mjs 缺陷根因两处
+dsh-mcp-stable v2 的 Client 选项与 undici fetch
+dsh-mcp-stable v2 调用写法
+dsh-mcp-stable v2 迁移背景
+dsh-mcp-stable 崩溃防护实现 2026-09-22
+dsh-mcp-stable 接管范围与部署命令
+dsh-mcp-stable 的 MCP SDK v2 写法
+dsh-mcp-stable 部署命令与安装要点
+dsh-mcp-stable 重跑 install.mjs 覆盖稳定端点现象
+dsh-mcp-stable 验证注意与端口
+dsh-memory-search 0.4.3 用户气泡 bug 2026-09-25
+dsh-memory-search client.dsh.inject 含不存在的 dsh-client-runtime
+dsh-memory-search maxEntityChars 与卡片预算不匹配
+dsh-memory-search minCosine 本机部署配置
+dsh-memory-search pre-step 监听器整体 try/catch
+dsh-memory-search v0.4.6 记忆注入卡片化
+dsh-memory-search 剔除 pinned 后名额不回填
+dsh-memory-search 加 minCosine 阈值 2026-09-26
+dsh-memory-search 卡片标题条数与实际不符
+dsh-memory-search 名字比正文信号更浓
+dsh-memory-search 向量成分与多路聚合实测 2026-09-26
+dsh-memory-search 四处缺陷未修与量化方法
+dsh-memory-search 崩溃防护 apply/applyInner 拆分
+dsh-memory-search 崩溃防护实现 2026-09-22
+dsh-memory-search 按 pre-step 注入记忆
+dsh-memory-search 插件
+dsh-memory-search 新增 minCosine 配置项
+dsh-memory-search 检索来源为纯向量 semantic_search
+dsh-memory-search 注入卡片四处缺陷 2026-09-26
+dsh-memory-search 源码树与部署副本
+dsh-memory-search 瓶颈在排序方向是深召回加重排
+dsh-memory-search 编码文本成分占比
+dsh-memory-search 设置项与记忆开关
+dsh-memory-search 配置陷阱与 cordis.patch 替换语义
+dsh-memory-search 防护修三处 rejection 漏出点
+dsh-memory-search 零命中提示语漏第三种情况
+dsh-token-dashboard
+dsh-token-dashboard 12h 复用现有分钟桶无需新增
+dsh-token-dashboard 12h 柱状图 tdb-dense 高密度处理
+dsh-token-dashboard 12h 档 client.js 同步点
+dsh-token-dashboard 12h 验证与部署
+dsh-token-dashboard 30d全部按天粒度 2026-08-20
+dsh-token-dashboard _selftest 隔离 DSH_HOME
+dsh-token-dashboard aggregateModelSeries 拼 key 误用对象
+dsh-token-dashboard aggregateWindow 粒度判定
+dsh-token-dashboard renderPaneSummary 缺 data 判空致加载失败
+dsh-token-dashboard resolveBalanceApiKey 不走 credentials seam
+dsh-token-dashboard selftest junction 指向已删除版本目录致 cordis 解析失败
+dsh-token-dashboard uncached 文案改未缓存
+dsh-token-dashboard 主题改用 DSH 设计令牌 2026-08-21
+dsh-token-dashboard 会话消耗排名区
+dsh-token-dashboard 余额 401 根因 2026-09-23
+dsh-token-dashboard 余额 401 根因：Exa key 覆盖了 DEEPSEEK_API_KEY
+dsh-token-dashboard 余额模式胶囊改造 2026-08-20
+dsh-token-dashboard 余额消耗计数口径澄清 2026-08-21
+dsh-token-dashboard 余额页 12 小时消耗档
+dsh-token-dashboard 全站改整体消耗口径 2026-08-20
+dsh-token-dashboard 六个范围选项与按钮顺序
+dsh-token-dashboard 前端刷新即生效后端需重启
+dsh-token-dashboard 前端刷新生效规则
+dsh-token-dashboard 功能更新 2026-08-19
+dsh-token-dashboard 回填 v3/v4 实锤对照
+dsh-token-dashboard 回填偏袒 v3 的排序根因
+dsh-token-dashboard 回填按版本号权重选最新修复
+dsh-token-dashboard 回填排查用 _internal 导出验证
+dsh-token-dashboard 回填选错文件现象与影响
+dsh-token-dashboard 小时天粒度模型明细差额（未修）2026-09-20
+dsh-token-dashboard 崩溃防护 2026-09-21
+dsh-token-dashboard 崩溃防护 index.js/client.js 实现
+dsh-token-dashboard 崩溃防护目的
+dsh-token-dashboard 崩溃防护自检断言
+dsh-token-dashboard 帧扫描误判教训：先在目标运行时复现
+dsh-token-dashboard 折线图 legend 时间单位 bug 与修法
+dsh-token-dashboard 折线图时间单位修复 2026-08-20
+dsh-token-dashboard 新增12小时范围粒度 2026-09-21
+dsh-token-dashboard 时间单位修复部署与提交 151ef7e
+dsh-token-dashboard 柱状图跟随筛选并取消 Top5 截断
+dsh-token-dashboard 柱状图顶部改统计文字
+dsh-token-dashboard 模型分钟粒度与胶囊跟随范围 2026-09-20
+dsh-token-dashboard 模型分钟粒度修法
+dsh-token-dashboard 模型分钟粒度实测结果
+dsh-token-dashboard 模型分钟粒度自检断言
+dsh-token-dashboard 模型界面按提供商分组 2026-08-20
+dsh-token-dashboard 模型维度粒度问题根因
+dsh-token-dashboard 模型面板提供商筛选 2026-08-20
+dsh-token-dashboard 模型页并入汇总页 2026-09-20
+dsh-token-dashboard 汇总批次提交 2ad79af 与部署
+dsh-token-dashboard 汇总替代总消耗 2026-09-20
+dsh-token-dashboard 汇总替代总消耗与双模式柱状图
+dsh-token-dashboard 汇总标签页 2026-09-20
+dsh-token-dashboard 汇总页胶囊跟随范围
+dsh-token-dashboard 消耗计数口径的已知局限
+dsh-token-dashboard 消耗计数改为逐段余额下降量累计
+dsh-token-dashboard 深色模式面板底色加深 2026-08-21
+dsh-token-dashboard 粒度改动需三处同口径
+dsh-token-dashboard 胶囊标签改为两字 2026-08-20
+dsh-token-dashboard 选错回填文件 2026-09-25
+dsh-token-dashboard 部署目录在工作区外需放宽沙箱写入
+dsh-token-dashboard 部署需先跑 install.mjs 再重启
+economic_plans
+edit 工具会剥 UTF-8 BOM，改完须补回
+exa Agent 按 effort 档计费
+exa MCP Unexpected content type null 根因：userland undici 污染 Node 内置 fetch
+exa MCP 检索类价目表
+exa MCP 空闲不保持长连接
+exa MCP 计费标准与免费额度
+exa MCP 计费落到用户 Exa 账号
+exa 免费档限制与月搜索次数换算
+exa 免费额度：$20 入门 + 每月刷新 $10
+exa 用量不在 balance.json 需查 dashboard
+exa 纯预付额度耗尽返回 402
+exa 计费实测与价目表一致
+fetch_url工具
+gen_br_vanguard_star_eater 生成器一次性约定
+git 分类提交：路径提交重命名会只增不删
+git 提交前必须做密钥泄漏检查
+glm-4.5-air 子代理使用记录
+godie br.850 刷敌设计生物舰船兼容修复 2026-08-25
+godie星舰玩家非真游牧
+graph_view.py
+hjsbfxr 噬天巨兽动画线
+hjsbfxr 碎片文件维护方式：直接改文件，不用一次性脚本（2026-09-18）
+hp 配置目录的符号链接（JetBrains 在 F 盘）
+hy3 子代理别名可用（WorkBuddy）
+import.meta.resolve 忽略 parentUrl，要用 createRequire
+import_anim 会写进当前挂载 action 的坑
+install.mjs 单向覆盖事故与防护
+integration.mjs 实体名解析 bug 修复
+io_pdx_mesh .mesh 导出：后台调用与顶点不合并
+io_pdx_mesh 5.2 本地代码改动清单（0.91.2）
+io_pdx_mesh 5.2 本地适配改动（相对上游 0.91.0）
+io_pdx_mesh 75f8a76 提交前验证
+io_pdx_mesh 75f8a76 遗留未修两处
+io_pdx_mesh __init__.py 的 maya_ui 导入非遗漏
+io_pdx_mesh write_anim_curve 注释与实际不符
+io_pdx_mesh 仓库改名与描述
+io_pdx_mesh 兼容修复
+io_pdx_mesh 动画导入性能（50 秒卡顿）
+io_pdx_mesh 坐标轴换算：Blender +Z = 模型 +Y（PDX 是 Y-up）
+io_pdx_mesh 导入动画会覆盖当前挂载的动作
+io_pdx_mesh 导入崩溃与贴图路径修复（2026-07-25）
+io_pdx_mesh 导入的骨架复用与视口上下文两个变量
+io_pdx_mesh 导出侧骨名与缩放注意
+io_pdx_mesh 导出动画的帧范围与 fps 陷阱
+io_pdx_mesh 导出报 poll 失败的坑
+io_pdx_mesh 提交 75f8a76 基本信息
+io_pdx_mesh 提交 75f8a76 改动内容
+io_pdx_mesh 提交 75f8a76（修复导入崩溃与贴图丢失）
+io_pdx_mesh 提交 e61a331 修复挂点导出
+io_pdx_mesh 插件补丁快照同步与未提交状态
+io_pdx_mesh 文档精简要求与最终风格
+io_pdx_mesh 本地插件目录已 git 化（fork: Axis-qc/io_pdx_mesh）
+io_pdx_mesh 本机操作要点：需提权与结果核实
+io_pdx_mesh 沙箱内 commit/push 需提权
+io_pdx_mesh 重名骨修复方案 A 的实现
+io_pdx_mesh 重名骨骼 bug 现象与三处塌缩点
+io_pdx_mesh 重名骨骼 bug（动画错位+蒙皮丢失）
+is_space_object 消除引擎尾迹（利维坦）2026-10-02
+kaiju 动画两套姿态命名与默认启用规则
+kaiju 吞噬特效定稿：源在星球侧（planet_hit_entity）
+kaiju 四轮迭代动画做法作废与保留价值
+kaiju 姿态切换操作方式与提交
+kaiju 灭星器状态流程与 PLANET_KILLER_MAW 组件
+kaiju 特效嘴部与同名块覆盖未决
+kaiju_01_adult_opening 没有低头版：低头姿态只做进了 open/closing（2026-09-21 查明）
+kaiju_gobble 粒子现状：挂在星球位环境物体
+kaiju_gobble_maw_effect 全 mod 无人引用未生效
+kaiju_gobble_planet.asset 的 attractor 力场定义
+key_file_paths
+lan-proxy 对断连不容错导致崩溃循环
+lan-proxy 崩溃修复只修 0.2.0-rc.1
+lan-proxy 崩溃修复的验证
+lan-proxy 崩溃复现的测试注意
+lan-proxy 崩溃机制：裸 socket 无 error 监听
+lan-proxy 崩溃的修复内容
+lan-proxy.js 崩溃循环 ECONNABORTED 2026-09-29
+lev_l_simp_chinese.yml 分区横幅注释违反精简要求
+lev_ship_behaviors.txt
+lev_stellarite.asset 的实体与 8 个 state 定义
+lev_stellarite.gfx 的 pdxmesh、meshsettings 与引用方
+libGDX 滚轮焦点模型（HUD 排障 2026-08-17）
+llama 本地 Vulkan GPU 加速实测 3B 可用
+local_force=yes 的力心锚在环境物体上不跟舰船
+main.py
+mcp-webstorm-stable 配置恢复原文
+merge_fleet技术验证
+minCosine 过滤发生在服务端 semantic_search
+minCosine 阈值 0.45 的实测依据
+mod 的 lev_stellarite 比原版更像「会吞星」的那一只
+mod 目录夹带非内容文件会一并上传
+mod噬星者武器实装 2026-09-13
+mod噬星者武器槽现状与配武器落点
+mod归档规范
+naab007 blender_mcp 与本机 blmcp 1.30.0 的取舍
+naab007/blender_mcp 仓库
+needs_survey
+now_ts 原写法与 8 小时观感差异
+npm 版本查询（沙箱环境）
+opencode-go 无法用配置新增目录外模型
+ox-alpha-free 参数踩坑：maxTokens 上限 131072
+particle注册机制
+pc_br_black_hole
+pdxmesh 可不写 meshsettings，贴图由 entity 定义
+personalities
+pi-ai 模型目录
+pi-ai 目录手动新增 ox-alpha-free 条目
+planet_hit_entity 局部坐标：+X 向下、-Z 朝飞船
+playaxis 领袖重置选项升一级与老练特质延后成因
+playaxis通讯外交修复
+projectile_gfx_beam
+projectile_gfx_beam纹理
+pwsh 超时转后台任务的收尾坑
+py.exe 与 .py 关联缺失的后果
+quadTextureSprite_size_限制
+queue_actions 官方动作清单无 destroy_planet
+repo记忆-探索奖励问题
+repo记忆-等级UI布局
+repo记忆-航母核心实施
+repo记忆-航母核心设计
+repo记忆-设计文档更新
+reward_exploration_events.txt
+ring_texgen PNG 编码：自写 png_write 不用 Image.save()
+ring_texgen 两级分板与舱段分界落位
+ring_texgen 发光必须按 S 区间判定不能按行
+ring_texgen 已否决的三种做法
+ring_texgen 当前标定结果对比原版
+ring_texgen 无缝的两条硬要求（U 周期、V 闭合环）
+ring_texgen 法线不能乘像素数，按世界尺度归一化
+ring_texgen.py 双环可平铺贴图生成器
+ring_texgen.py 的位置、输出与通道布局
+scripted_action 完整字段
+section_templates目录
+sector_focuses
+settings.py
+ship_design_presets 预设设计mod 2026-10-02
+soundeffect命名规则
+spawnAborted泄漏修复
+src代码库
+start-version.py 更新检查机制
+start-web.bat 启动输出叠字修复
+start-web.py spawn dsh 的环境继承
+start-web.py 崩溃重启计数窗口陷阱
+start-web.py 日志轮转机制
+static_modifiers
+steam run.bat 启动器
+steamcmd 一条命令多 item 串联上传
+stellaris-mod 仓库：提交前扫描的已知误报与 vdf 跟踪惯例
+stellaris_godie MOD
+stellaris_godie error.log 非本 mod 噪声清单
+stellaris_godie mod overview tab layout
+stellaris_godie 利维坦 cull_radius=100 渲染剔除修复（2026-10-02）
+stellaris_godie 局势池实施文件清单
+stellaris_godie 局势池数值（能量/合金降 PVE 强度）
+stellaris_godie 局势池替换舰船池·待实施方案
+stellaris_godie 局势池未做项
+stellaris_godie 待修问题（2026-09-19 error.log 分类）
+stellaris_godie 战斗减速测试法令（直接套用/清除，无需接战）
+stellaris_godie 战斗奖励池系统（reward.1 总入口）
+stellaris_godie 技能槽规则（入口按钮 slot 0，技能槽号不动）
+stellaris_godie 方舟舰禁用恢复机制
+stellaris_godie 模组
+stellaris_godie 缺资源清单（2026-09-19 error.log）
+stellarite 吐息动画 loop/end 扭曲修复 2026-09-13
+stellarite.asset 吐息三段动画状态配置
+subagent 工具调用时传模型参数与会话创建时序陷阱
+subagent 工具调用时可传模型参数
+subagent 模型白名单的会话创建时序陷阱
+tech_nanite_autocannon 解锁武器与特效映射
+titan.blend 贴图路径修复
+triggered_ship_modifier 支持 potential 读国家作用域
+ui-不依赖-client 回调解耦决策
+update_memory 的 relations 是替换语义
+userland undici 8 覆盖 globalThis.fetch 导致响应头清空
+venv --without-pip 加 pip --python 绕法
+webnet 工业快照 DTO 转换
+windup_entity节点引用
+workflow 脚本按次指定子代理模型
+workflow-before-edit
+zstd 会话日志必须逐帧解压
+【DSH】不渲染预览图给用户（用户自己在视口看）
+【DSH】删临时目录导致沙箱命令通道死锁的坑
+【DSH】形体设计需求需先取参照物（凭空猜测命中率为零）
+【DSH】沙箱删目录用 cmd rd 而非 Remove-Item
+【本机】Blender MCP 局部改动必须框定目标（宽筛选会误改数十顶点）
+【本机】暴雪国服直连与 Clash 代理残留状态
+【通用】io_pdx_mesh 导出器 locator 父子姿势混用坑
+【通用】挂点导出任务的诊断教训
+三色坐标轴粒子改用点阵的原因与数值写法先例
+三色坐标轴粒子标定手法（红X绿Y蓝Z+箭头）
+三色坐标轴粒子标定结案：碎片竖直向上 = Blender +Z
+三色坐标轴粒子的发射器与颜色实现
+三色坐标轴粒子的挂载与测后清理
+不向用户渲染预览图（用户自己在视口看）
+不渲染预览图的执行口径：自查可用不交付
+不猜测原则
+临时 chk_* action 未解绑导致关键帧到 120 的坑
+事件加减局势进度的两条合法路径
+事件：编造未来日期并用推测为它找补（2026-09-27）
+代码注释精简要求
+以太巨龙换色约束
+以太巨龙换色约束 2026-09-13
+位移不要做在 armature 物体上（info.t 与 samples 不一致）
+体素地形生成器
+余额 401 修复与验证 2026-09-23
+依赖安装先询问原则（2026-09-12）
+候选M1 禁止脚本重建覆盖，只能局部可追溯改顶点
+候选M1_梳齿抱箍 已由用户手工接管，脚本作废
+先检索后动手原则
+先确认再动手原则
+全图视野
+全技能基础效果计算
+全甲板攻击
+六边形面板表面细节候选（2026-09-21）
+关闭 dsh-token-dashboard 必须用 loader disabled 位
+内置 web_search 失效是有意保留的费用闸门
+内置 web_search 费用闸门的禁止改动范围
+内置搜索失效不等于联网不花钱
+写中文 .bat 的编码经验
+凭空构思形体九轮全被否决
+分天刷敌改造
+创意工坊上传 vdf 配置位置
+创意工坊上传规则：改动说明必须与内容对应
+删除 kaiju_01_adult_opening.anim.backup 文件 2026-09-15（修正）
+判断 MCP 可用看工具调用不看 TCP 节奏
+判断 MCP 是否连上不能看 netstat 连接节奏
+判断本地改动是否已上传用字节数不用 mtime
+利维坦 lev 系统实装踩坑结论（script_value/插件误报/作用域）
+利维坦·噬星者英雄舰方案
+利维坦事件段位分配
+利维坦作战电脑补全（11 只各一档）
+利维坦几只的特殊结构（双 mesh/三段模型等）
+利维坦刷船失败：参数带引号导致 create_fleet 解析崩（2026-10-02）
+利维坦十一只实装范围与排除项
+利维坦发放与年度复苏（2026-10-02）
+利维坦发放走 lev_grant_one 统一入口
+利维坦国民理念设计定稿（civic 载体与压制手段）
+利维坦国民理念门控三项实测结果
+利维坦国民理念门控方案
+利维坦国民理念门控的实施范围文件清单
+利维坦国民理念门控的提出与落地状态
+利维坦国民理念门控遗留待办
+利维坦实装验证状态
+利维坦年度复苏 lev.330 与触发点
+利维坦成长值系统（通用设计）
+利维坦成长阶段名实现（2026-10-02）
+利维坦成长阶段名显示（2026-10-02）
+利维坦批量实装六只（2026-09-28）
+利维坦技能 AI 完全空白
+利维坦技能·Boss框架与演出速查
+利维坦技能·伤害数值冷却速查
+利维坦技能·免死与硬控速查
+利维坦技能·召唤分身与AI速查
+利维坦技能·国家层与钩子速查
+利维坦技能·行星军队巨构星系层速查
+利维坦技能冷却分档与 scope
+利维坦技能实装数量 14 只构成
+利维坦技能挂载点与技能总数
+利维坦技能条件分支两类先例
+利维坦技能现状普查 14 只（2026-10-01）
+利维坦技能组数值等级化（2026-09-29）
+利维坦技能统一范式字段
+利维坦接线清单（触发器/事件/UI）
+利维坦文案写作规范
+利维坦本地化集中在 lev_l_simp_chinese.yml
+利维坦机制型技能只有 4 类
+利维坦系统
+利维坦组件文件按类型归并
+利维坦背景设定
+利维坦舰队设置与命名规则
+利维坦英雄舰方案文档同步 5 处
+利维坦英雄舰系统
+利维坦英雄舰系统.md
+利维坦获取改造改动文件清单
+利维坦获取路径改造：关闭星港建造入口
+利维坦行为拆分（十只各挂独立行为）
+利维坦行星支援的 scripted_action 与 on_action 接入链
+利维坦行星支援的写法约定与无关噪音
+利维坦行星支援的叠加模型（驻留与主动共存）
+利维坦行星支援的数值链与文件清单
+利维坦行星支援系统的范围与形态
+利维坦行星支援系统（2026-09-29）
+利维坦行星支援：any_fleet_in_orbit 不支持 colony 作用域
+利维坦行星支援：script_value 读 owner 变量的作用域铁律
+利维坦解锁方式（flag 门控与解锁法令）
+利维坦设计文档清理 2026-09-30
+利维坦释放时长统一由 30 改 5
+利维坦静态结构三只（2026-10-01）
+到位判定用 any_owned_ship + distance <= 30
+制空权
+刷敌编队改造
+前端 client 插件激活失败致整个 GUI 失败页
+力场搬到巨兽船体实体的做法与依据
+力场搬船体后的两套粒子与 keep_particle 叠加风险
+动态 Cordis 插件技能不适用于持久插件判定
+动画制作方式：必须手key按部位做，禁止脚本生成
+动画必须手 key 按部位逐个做
+动画拆段的五个坑（接缝/周期/回绕/收口/突跳）
+动画脚本只做辅助不改内容
+华为手机TEL-AN10
+危机系统
+历史泄漏仓库已重写且不得重新引入凭据
+原版 20_leader_subclasses 12 个老练特质效果基线
+原版 72.4% 挂点不写 pa 的事实不能误用
+原版 kaiju 张嘴幅度实测（bind 33.8）
+原版Colossus反制天灾机制
+原版Dyson_Gun反制天灾机制
+原版「虚空顶点」(biocrisis.190) 年年重弹：成因与修法（hjsbfxr 2026-09-18）
+原版可用音效列表
+原版噬星者 XL 槽武器 STELLARITE_BEAM 定义
+原版噬星者 stellarite.mesh 造型实测数据
+原版噬星者(Stellarite)武器组件与XL槽
+原版噬星者(stellarite)真实机制：温度链+低血自修追击三态
+原版噬星者不吞恒星，吞星的是危机焚天神兵
+原版噬星者同族三件武器（MISSILE/PLASMA/LASER）
+原版守护者名单对照与尚缺三只
+原版恒星模型 base_star.mesh 结构
+原版生物舰的组件体系
+原版贴图双峰直方图与板格材质档位补法
+原版音效验证
+双环 greeble 共面 z-fighting：沿面法线推进 0.012
+双环模型降面方向：减截面点 NP 而非段数
+双环轨道模型减面与共面重叠修正（2026-09-21）
+双环轨道模型减面：dissolve_limit 2.0 度与实测面数
+受限沙箱下 bash.exe 报 signal pipe 崩溃
+受限语言模式的 Only core types 报错属预期噪声
+可折叠工具调用与代码块
+可视化文件diff视图
+合体网格局部改动要三条件框定且命中数需等于预期
+后勤页
+吐息三个 state 未设 animation_speed，blend_time=0.5
+吐息三段动画帧数与重定时前数据
+吐息动画仍偏快时先试 animation_speed
+吐息动画重定时做法：时间轴线性拉伸不重做动作
+向量召回 Hit@200 已达 45/46 瓶颈在排序
+启动器 'd' 删除版本机制
+启动器 'n' 只装稳定渠道最新
+启动器已装版本清单（2026-09-23）
+启动器新版本钉版安装不覆盖
+吸收动画 state 接线与技能槽位精简
+吸收动画下潜轴在 .anim 里是 root 的 Y
+吸收恒星动画拆三段：单段 900 帧 → begin/loop/end
+周目系统
+命中实体音效规则
+命名须贴合单位设定
+嗥星者lev_stellarite移动拖尾实施（large_gun喷口 + 余烬参数）
+噬天巨兽 PLANET_KILLER_MAW 时长与光柱改造 2026-09-15
+噬天巨兽(kaiju)动画定稿（opening/open/closing）2026-09-16
+噬天巨兽(kaiju)吃星球动画改造 2026-09-14
+噬天巨兽三段动画 fps 各不相同
+噬天巨兽三段动画定稿参数（帧数/fps/接缝）
+噬天巨兽功能归属 mod：hjsbfxr（2026-09-16 自 godei 迁出）
+噬天巨兽动画位移要写进采样流并加在躯干骨上
+噬天巨兽动画基准是 mod 目录现行文件
+噬天巨兽动画定稿口径（手 key，嘴只在 opening/closing 动）
+噬天巨兽动画手 key 三坑指向与离线脚本
+噬天巨兽动画旋转改姿态要落在 root 三根子骨且绕关节
+噬天巨兽动画版本命名（head_down/upright）2026-09-21
+噬天巨兽动画量头朝下与张嘴幅度的指标
+噬天巨兽动画预览出图三事（c_body/包围盒/clip_end）
+噬天巨兽动画验收三件套与相邻骨转角指标
+噬天巨兽星球碎片动画按星球尺寸分档评估（hjsbfxr，2026-09-20）
+噬天巨兽星球碎片模型+飞散动画（hjsbfxr，2026-09-17）
+噬星者 lev_beam_damage_display 实现与伤害公式
+噬星者三态与潜星改声明式（删 lev.30/31）
+噬星者低血撤退修复 2026-09-12
+噬星者低血自修与追击三态阶段机
+噬星者光束直接释放 2026-09-13
+噬星者刷船失败修复 2026-09-10
+噬星者吐息动画 30fps 重定时 2026-09-13
+噬星者吐息动画 30fps 重定时结论
+噬星者吞噬恒星改planet_killer原型 2026-09-14
+噬星者吸收恒星动画 2026-09-14
+噬星者吸收恒星动画三段式拆分 2026-09-14
+噬星者成长属性改护盾 2026-09-14
+噬星者技能 tooltip 报告腔被指出并重写 2026-09-13
+噬星者技能 tooltip 用 defined_text + script_value 显示实时数值
+噬星者技能作用域改 planet 2026-09-10
+噬星者技能组实现 2026-09-10
+噬星者技能组调整与右键菜单排查 2026-09-10
+噬星者文案精简与「游戏内文案不写成报告」
+噬星者方案版本演进
+噬星者本地化数值化 2026-09-10
+噬星者核心机制实施记录 2026-09-10
+噬星者槽位在 section 模板而非 ship_size
+噬星者温度链：进出星系切行星温度修正
+噬星者渲染修复 2026-09-10
+噬星者潜星不做无敌改高回复
+噬星者灭星器文件注释精简 2026-09-14
+噬星者组件档位精简 2026-09-10
+噬星者腹中日轮特效从恒星改挂船身
+噬星者自动吞喽 planet_killer 订单被打断（2026-10-01 日志实证）
+噬星者行为挂接靠战斗电脑 ship_behavior
+噬星者设计器渲染回归 2026-09-10
+噬星者设计文档 v2.2 收口 2026-09-10
+四 mod 同步状态（2026-09-24）
+固定记忆
+图标合成暗度阈值必须落在底主色与符号色之间
+图标合成：暗度阈值必须避开底主色
+图片工具集与设计文档同步（2026-09-12）
+图片工具集目录结构
+图片工具集脚本清单
+图片工具集被取代的旧做法与依赖约束
+图谱 update_memory 传 name 会改名 2026-09-26
+图谱写入规范
+图谱前端可视化
+图谱工具使用须知
+图谱整理第一轮已完成内容 2026-09-28
+图谱整理第二轮待做内容 2026-09-28
+图谱整理进度：分桶结构化 2026-09-28
+图谱自动整理系统（规划）
+图谱调查实体按效果类型组织
+多使用子代理偏好
+多肢动画去僵硬：逐肢体相位错开与关节链延迟
+多肢向内收拢的互穿阈值与“外张代替咬合”手法
+大陆纪元 Voxel 4X
+天灾刷敌改造
+太空乌贼 Blender 场景实测数据（7851 顶点 / 15350 面）
+太空乌贼与设定图的差距及未做项
+太空乌贼利维坦模型（Infinite Legacy 设定图，2026-09-18）
+太空乌贼坐标约定与其他部件
+太空乌贼头部与腹部结构修正（章鱼式口团+两排触手）
+太空乌贼导出验收三条要求
+太空乌贼模型当前状态：仅在 Blender 场景，未导出
+太空乌贼源脚本清单与用途
+太空乌贼设定：噬星育母，不做背上小个体
+奖励系统
+子代理不传参时继承父代理模型
+子代理模型参数限制与 allowedModels
+子代理部署级默认模型（preset agentOptions）
+守护者噬星者与危机焚天神兵的吞星路径区分
+官方市场物理节点迁移
+密钥命中的处理方式
+密钥泄漏扫描的正则模式清单
+对话不使用emoji
+对话使用中文
+导出侧 pa 直接输出 parent_bone 不走骨名还原
+局势 monthly_progress 中 factor/set/weight 是覆盖前值
+局势加减速只能写 flag 再在 modifier 里读
+局势系统br_pve_intensity
+屏幕空间扭曲水印传参方案
+屏幕空间扭曲水印方案的未验证前提与验证办法
+屏幕空间扭曲：pdxmesh 着色器没有场景采样器
+屏幕空间扭曲：后处理常量缓冲无物体位置
+屏幕空间扭曲：能读整帧的只有后处理着色器
+工作区共享：不追查他人改动的来历
+工作区外写入被拒的实测表现与验证办法
+工作区外写入被沙箱拒绝
+工作区外改动用单个补丁脚本一次提权
+工具脚本归置规范（C:\StellarisMod\工具）
+工具脚本生命周期：生成器用完即清理（用户偏好）
+工坊 281990 mod 判定清单（66个）
+工坊 item 3802535448 上传注意（先拉线上 description）
+巨构感量化判据：多尺度模糊残差与 greeble 补法
+已有记录直接采用原则
+建模不向用户渲染预览图
+建模临时中间物用完要清
+建模工作方式：不渲染预览图给用户、形状未定不导出
+建模形状未定不导出
+形体设计的可判定做法：先问参照
+形体设计需求必须先取参照物
+待办
+待办：DSH 系统提示词开头中文化
+待办：lev 本地化 desc 重复键清理
+待办：整理记忆图谱按一事一条拆
+循环相位分母用 (总帧数-1) 不用总帧数
+总览页
+意向检索三步流程
+意向检索关键配置（MAX_TOKENS/topK/KEYWORD_CHARS）
+意向检索实测数字（53 条评测集）
+意向检索意图锚定偏话题 2026-09-25
+意向检索意图锚定实例一：注入/对话字面撞名
+意向检索意图锚定实例二：后6条泛填充
+意向检索意图锚定：话题相关性压过意图相关性
+意向检索改法：提示词改为挑行为约束型记忆
+意向检索服务端与插件落点
+意向检索本轮踩坑与修复
+意向检索模型调用计费
+意向检索模糊后续句零召回
+意向检索解决的问题（2026-09-25）
+意向检索选完条目名回炉二次检索是净损失
+意向检索重启影响与评测脚本存活清单
+意向检索验证证据
+意向检索：真实抽词质量瓶颈 2026-09-25
+战斗减速 br_clamp_active 标记不得重算
+战斗减速分析教训的两条结论与高频钩子说明
+战斗减速分析教训：必修与可选不得打包
+战斗减速分析教训：既有覆盖不得说成缺陷
+战斗减速各属性保留比例当前值
+战斗减速实机验证（+29% 射速 → 面板 -48%）
+战斗减速底层钳制调用结构
+战斗减速按比例减溢不加绝对上限（用户决定）
+战斗减速按比例减益公式
+战斗减速改比例的判定口径
+战斗减速本地化同步与 BOM 坑
+战斗减速测试法令不检查 enabled 与不设 buff_active
+战斗减速测试法令两条成对与作用
+战斗减速测试法令实测验证（仅射速项）
+战斗减速测试法令效果最多维持到下一次年度检查
+战斗减速测试法令的调试开关可见性
+战斗减速的代价与已否决的补救
+战斗减速系统
+战斗减速系统 br.11/12/13/14 接线与防残留
+战斗减速系统两条开关法令的行为
+战斗减速系统默认关闭与全局标记
+战斗奖励·入口与月度补发
+战斗奖励·数值常量与 br_power_level
+战斗奖励·权重核实 2026-09-27
+战斗奖励·池子编号段
+战斗奖励·池子范式与不重复抽取
+手机Termux开机自启
+手键_首尾帧动作的关键帧与导出
+技能数值集中化管理
+技能系统
+技能系统·Modifier计算链路
+技能设计.md
+把粒子挂到星球上的两条路与 0.02 缩放
+护盾吃国家色：引擎不注入护盾受击实体（2026-09 实机结论）
+抽词实验的方法论教训
+抽词瓶颈三假设排除
+抽词瓶颈结论：选择式才能对上图谱措辞
+挂点教训：先读导出器源码再下根因
+挂点教训：坐标换算要用引擎工具端到端验证
+挂点教训：调试时不得改变用户现场
+按项目分组原则
+探索奖励系统
+插件 apply 同步抛错致 dsh 启动失败
+插件 dependencies 不写仅经 ctx 注入的服务
+插件 node_modules 下 @deepseek-ai 包是 junction 非残留
+支援核心设计讨论
+改 MCP 插件时的验证顺序与 import.meta.resolve 坑
+改 profile 插件先 node --check 再临时副本最后部署
+改主体形体本身且外侧通透
+改插件代码需重启 DSH，配置层热重载
+数值解姿态必须先摆末帧配置
+数据变更前先备份原则
+整体位移不要加在 root 骨上（蒙皮不吃 root 平移）
+文件删除规则 - 回收站机制（修正）
+文件操作工具集成方案
+文档不用 emoji 规范
+方舟GUI作用域与carrier旗经验
+方舟类型转换按钮·区划行GUI
+方舟舰系统
+无人机屏障
+无人机蜂群风暴
+无限周目构想
+无限周目系统
+日期记录规范：写日期前必须先核实，禁止编造
+旧 recall.py RRF 是死代码实际用归一化求和
+时间戳改本地时间的四处改动
+时间戳无时区标记导致读写必须成对修
+时间戳迁移的 WAL 排查陷阱
+时间戳迁移范围与 2072 个值
+时间戳迁移验证手段与备份
+星海共主图标符号设计约束（不得指向生物）
+星球碎片两段式飞散动画参数（汇聚 30 → 升 40）
+星球碎片几何：Voronoi 切割 300 片实心碎块
+星球碎片动画数值验收指标
+星球碎片动画的分层错开与旋转收尾
+星球碎片拆成 6 个模型（每 shape 50 骨上限）
+星球碎片方向定案：Blender +Z（PDX Y-up 对调）
+星球碎片环境物体接入参数
+星球碎片生成链与校验脚本
+星球碎片缩放从起飞开始线性降到 0.002
+星球系统
+星舰区划系统
+暴雪 CN 流量 443 与 1119 走不同线路
+暴雪国服域名直连实测 2026-09-24
+最小范围调查原则
+未捕获 rejection 会终结整个 dsh 进程
+本仓库 LF 行尾与 core.autocrlf=true 的 CRLF 警告是既有状态
+本地化yml BOM惯例
+本地化方括号命令解析
+本地化键核对须用 Ordinal 大小写敏感字典
+本地模型只适合轻量聊天，结构化分析改用 NVIDIA 免费子代理
+本地模型弃用决策 2026-08-21
+本机 Blender 5.2.1 网格编辑 MCP 选型结论
+本机 Blender 插件只剩 5.2 一份且已 git 化
+本机 Blender 版本与内置 mcp 扩展端口
+本机 C 盘容量与占用分布
+本机 Clash 代理启用状态 2026-10-02
+本机 Git Bash 安装状态与沙箱可用性
+本机 Git for Windows 安装状态与中文编码
+本机 Git 推送认证与沙箱限制
+本机 Git 推送认证走 GCM 已存令牌
+本机 HTTP_PROXY 环境变量已消失
+本机 Python 3.14 Install Manager 环境现状
+本机 Python 环境：Python Install Manager 3.14 与 .py 关联缺失
+本机 SteamCMD 与 Steam 账号环境
+本机 SteamCMD 与创意工坊操作环境
+本机 Stellaris 渲染环境
+本机 UIPI 阻断输入注入的规律
+本机 git 走 socks5h 127.0.0.1:7890 代理
+本机 winget 受限沙箱不可用与 Git 升级路径
+本机内存占用构成 2026-10-02
+本机嵌入模型 CPU 占用实测 2026-09-26
+本机改 GitHub 设置走 Blender Python urllib
+本机无 ffmpeg/ImageMagick，纯 Python 做图标缩放
+本机模型 key 位置
+本机环境
+本机跑 Python 脚本的可用姿势
+查端口用 netstat 或 Test-NetConnection 不用 Get-NetTCPConnection
+标题关键词路与向量路聚合为负收益
+模型挂点（locator）绑定到变形部件
+模型能猜中话题猜不中图谱条目措辞
+武器系统
+母舰 section 重做
+母舰按钮
+母舰爆星改为虚空坍缩黑洞
+汇报前核对实际改动
+沙箱 mkdtemp 目录写不进也删不掉
+沙箱下 steamcmd 崩溃特征与提权
+沙箱内 git push 需提权 danger-full-access
+沙箱写入限制：目标在工作区外时如何处理
+沙箱删目录用 cmd rd 而非 Remove-Item
+没有纯八角形底板，用原版 alpha 通道刷底色
+消融归因：抽词步骤贡献 +13
+清理 profile 旧版 @deepseek-ai 副本并重生成 lockfile
+渲染坐标精度方案
+游戏内文案不写成报告
+游戏本地化 yml 强制 UTF-8 BOM
+火力核心
+火力核心全部技能
+火力核心技能路线分化
+火力核心终末齐射
+火山方舟抵扣系数
+灭星器 _queued 是命令下达就触发，不是到位
+灭星器不存在的 trigger 与未采用候选
+灭星器判定：orbit 不能从舰队读
+灭星器到位轮询流程（6001/6005/6003/6002）
+灭星器日志位置与 print_scope_effect 调试
+灭星器目标行星 pc_city/pc_relic/pc_nuked 的实体贴图
+灭星器目标行星 pc_nanotech/pc_habitat/pc_ringworld 的实体贴图
+焚天神兵cg.blend 星球与飞船质感诊断
+焚天神兵cg.blend 贴图引用修复
+焚天神兵模型尺寸链
+特殊舰船 122面体模型线
+状态类判断先重核当前进程与日志
+玩家开局流程重塑
+环坐标系改动要先转换 (径向,切向,轴向) 再写回
+环境物体创建后无法换 entity/材质
+理念图标 AI 生图线宽陷阱：1024 上要 7% 线宽
+理念图标制作流程与 DDS 手写方法
+生物模型两条经验：taper_pow 决定腕足/蜘蛛腿、头足类嘴在腕足环绕中心
+用三色坐标轴粒子标定空间轴向（hjsbfxr，2026-09-17）
+用户DeepSeek官方key
+用户GPU环境
+用户对 exa 搜索额度的态度：够用不必省
+用逐顶点位移统计定位动画里“不动/被拉伸”的区域
+甲板维护
+白名单更新
+目录盘点用 Get-ChildItem 不用 glob
+着色器调试标尺技法
+知识图谱 MCP 配置
+知识图谱_检索引擎
+知识图谱·意向检索实现 2026-09-25
+知识图谱·语义检索改造 2026-09-26
+知识图谱分桶结构（2026-09-28 整理）
+知识图谱时间戳改为本机本地时间（2026-09-27）
+知识图谱时间戳：从 UTC 改为本机本地时间（2026-09-27）
+知识图谱标注环境规范
+知识图谱检索改造方案：嵌入预筛+判断模型定选（2026-09-25 待定）
+知识图谱记忆系统
+碎片 15 个贴图族的实体命名结构
+碎片分档依据偏差与生成脚本已不在仓库
+碎片分档可行路径：直接缩放 .anim 平移/缩放通道
+碎片分档核心机制：高度与尺寸同一乘数
+碎片分档的 bfxr.6003 与实体数量改动量
+碎片分档的两个引擎限制（无切 state effect）
+碎片分档的动画资产成本（8.1MB → 24.3MB）
+碎片分档零资产应急：entity_offset_height
+碎片待游戏实测：entity 级 meshsettings 与两段式观感
+碎片贴图 pc 类 → 族映射（17 个类）
+碎片贴图写在 entity 上的结构决定
+碎片贴图分流的事件写法（scripted_effect + switch）
+碎片贴图生成脚本 kb_gen_shards_materials.py
+碎片贴图验收用 WebStorm + 探针验证
+碎片贴图：非球体 6 类不放碎片
+禁止脚本一次性生成动画关键帧
+程序化动画改动不需要 AI 渲预览图
+等级UI系统
+等级系统
+粒子 force 力场六种与引用规则
+粒子 trail=yes 慎用（原版星球级特效全 trail=no）
+粒子数值二元组是「值 方差」不是范围
+粒子生命周期参数（duration=-1 / keep_particle）
+系统提示词中文化开工前的确认要求
+系统提示词中文化的用户理由
+系统提示词中文化的背景约束与推荐路线
+经验教训主动记录偏好
+结构化分析弃用本地模型改用 NVIDIA 免费子代理
+给模型部件定性前必须核实设定归属，不可凭外观自断
+绝对路径原则
+缓存key计算规则
+缓存落盘优化
+编辑文件前未验证路径导致多轮空改
+缩圈系统
+网页访问工具
+群星模型动画规则（硬性 6 条 + 排查顺序）
+群星模型工具集（C:\StellarisMod\工具\模型工具）
+群星游戏本体 git 仓库（G:\SteamLibrary\steamapps\common\Stellaris）
+群星舰船贴图通道布局（pdxmesh shader 采样规则）
+联网搜索走 mcp-exa 且已实测可用
+脚本本地化重构的五个坑（类型判断/模块级字典/撞名/中文标点/基线回归）
+自定义 shader 校验清单（纯新增、编码一致）
+自定义 shader 的 PowerShell 输出捕获与 exit code 坑
+自定义 shader 的回退、维护与验收限制
+自定义 shader 落地步骤（覆盖 pdxmesh.shader）
+自定义 shader 铁律：不能新增 gfx/FX/*.shader，只能覆盖
+自定义 shader 首次失败：新建 shader 文件静默忽略
+自定义粒子注册两段式（asset 定义 + gfx 注册）
+自检脚本补粒子链检查（entity→gfx→asset 三级）
+航母核心
+航母核心·shipflag统计
+航母核心·临时舰队兜底
+航母核心·全局事件目标
+航母核心·无人机增强
+航母核心·月度处理链
+航母核心·编队出击
+航母核心·防空阵型
+航空核心
+舰船移动指令鉴权原则
+舰船移动指令链路
+舰队命名修复
+舰队页
+英雄舰 先锋级限造一艘与解锁条件
+英雄舰 发放事件链 heroship.50/51-53/101/102
+英雄舰 模型换焚天神兵单区段
+英雄舰 独立等级与技能树（三核心已实现）
+英雄舰等级系统
+英雄舰系统
+菱形装甲板凹槽与光带实测尺寸
+虚空倾向系统
+虚空裂隙·BOSS 链
+虚空裂隙·queue_actions 引擎事实
+虚空裂隙·五年扩张
+虚空裂隙·共用效果 br_open_void_rift
+虚空裂隙·开局首裂隙与安全选址
+虚空裂隙·猎手索敌调度
+虚空裂隙体系
+行星UI四分页
+行星程序化纹理
+裸 node 导入 profile 插件必报 ERR_MODULE_NOT_FOUND
+覆盖 gfx 块走 LIOS（本 mod 那份已删）
+记忆使用原则（合并）
+记忆可信度分级原则（记忆需验证后使用）
+记忆存储偏好：统一写入知识图谱
+设置功能计划v2
+语法校验统一走 WebStorm MCP
+读工坊元数据接口用法
+读文件限制原则
+起始星系选择规则
+起源彼岸方舟
+轨道采掘 (Orbital Harvest)
+过时记忆现场更新原则
+选择式推理型模型的坑与选型
+选择式落地与生成式删除
+通用API配置命名
+逼噬星者离场靠间谍行动 operation_consume_star
+遇阻先问用户
+重名骨修复的验证数据与往返对比
+重名骨挂点父变换偏移 25.5401 实测
+重名骨解法：12 根改唯一名（2026-09-19 拍板）
+银河地图特效
+防守模式改造
+防御核心
+防御核心技能设计
+防御核心相位转移
+防御核心精简
+隐形保守常量须汇报原则
+隐形保守常量须汇报的判定三条件
+隐形常量查找范围限当前任务已读文件
+隐形常量的汇报内容与不等授权
+需求前置确认原则
+需要确认标记原则
+预写关键词 42/46 与自由生成 30/46 对照
+驿站(Waystation)游牧限制
+验证子代理实际模型与相关包
+骨骼旋转导致网格假边界拉伸的定量排查与分散修法

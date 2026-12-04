@@ -1,0 +1,26 @@
+NAME: Stellaris 粒子常亮与清理机制（duration=-1 / keep_particle）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1690
+
+【DSH】2026-09-14 查清 Stellaris 粒子「常亮（循环）还是爆闪」与「结束后是否清理」的判定字段（用于灭星器特效，通用）。★本条已由用户游戏内验收。
+
+【一、常亮还是爆闪 → 看粒子定义里 subsystem 的 duration】
+粒子定义在 `gfx/particles/**.asset`，结构是 `particle={ name="xxx" subsystem={...} ... }`，一个粒子可带多个 subsystem。判据：
+- `duration = -1.000` → **持续发射（常亮/循环）**，配 `emission = <每秒发射数>`、`life = <单颗粒子寿命>`。
+- `duration = <正数>` → 只在开头那段时间发射（爆闪），如 0.100 = 只发 0.1 秒。
+本机原版实测实例：
+- `stellarite_body_effect`（噬星者体表火焰）：duration = -1、emission 40、life 1.0 → 常亮。
+- `stellarite_core_effect`（噬星者核心/日珥）：两个 subsystem 都 duration = -1（cloud.dds + sun_flairs.dds，琥珀色 255/150/100，size 2.5/5 带 size_grow）→ 常亮。
+- `stellarite_titan_muzzle_effect`（XL 光束枪口爆发）：duration = 0.100、life 0.8、animation repeat=no → 爆闪。
+- `shatter_planet_laser_hit_effect`（原版巨像行星命中，gfx/particles/combat/）：三个 subsystem 全 duration = -1 → 常亮。
+注意：animation 块里的 `repeat=yes/no` 只影响 alpha/size 曲线是否循环，**不决定发射是否持续**——那是 subsystem.duration 决定的。
+
+【二、结束后会不会清理】
+- 实体状态事件 `event = { ... particle = "X" keep_particle = yes }`：`keep_particle = yes` = 粒子**不随 state 结束/切换而销毁**，一直活到**实体被销毁**为止（原版大量这么写）。不写（默认 no）= 粒子绑在 state 上，state 结束就一起销毁。
+- 所以常亮粒子会不会自己收干净，取决于哪条先到：默认（不写 keep_particle）随 state 销毁；写 keep_particle = yes 则依赖引擎销毁特效实体。
+
+【三、★★用户实测结论（2026-09-14，最可靠的一条）】噬星者恒星命中实体采用「默认不写 keep_particle + state_time = 400 + stellarite_core_effect（常亮）+ scale 8」后：**恒星侧全程常亮 ✓，特效结束后确实会留一点残留粒子，但玩家镜头一离开该区域就被引擎回收，不影响体验**。
+→ 结论：**不用担心残留** —— 星图尺度下的特效粒子是镜头相关的，离屏即回收；以后做长时间常亮粒子（灭星器/巨建等）可以直接用这套写法，不必为了“自清理”牺牲效果。
+
+【四、本 mod 最终配置】`lev_stellarite_absorb_hit_entity`：particle = stellarite_core_effect（常亮）+ state_time = 400 + 不写 keep_particle + scale = 8；`lev_stellarite_absorb_fire_entity`（嘴部）仍是爆闪粒子 stellarite_titan_muzzle_particle（scale 0.4）——嘴部只负责起手一下，持续观感靠光束 + 恒星命中粒子。

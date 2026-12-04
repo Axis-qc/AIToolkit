@@ -1,0 +1,26 @@
+NAME: 利维坦技能·召唤分身与AI速查
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 3541
+
+【通用】利维坦技能改造·召唤分身与 AI 行为写法速查，全部来自工坊 mod 原句。
+
+召唤骨架：create_fleet = { name settings effect }；settings 按需组合 spawn_debris = no is_boss = yes can_disband = no can_upgrade = no can_change_composition = no can_change_leader = no uses_naval_capacity = no ai_ignore_strength = yes garrison = yes；is_boss 实例见 LoturantaCofield_TheLeader 书姬洛忒兰娜·科菲尔德（2520977707）Lotu_leviathan_crisis_event.txt、无尽轮回（3680981124）x0_ER_effect.txt、缤纷多彩の银河（2748029219）CG_common_scripted_effects.txt。
+
+造船：create_ship = { name = random design = "NAME_x" graphical_culture = "…" prefix = no upgradable = no effect = { set_ship_flag = … } }；随机现成设计 random_existing_design = <ship_size>（Daoyu Cheat，2909902624，daoyu_effects.txt；NSC3 先 random_owned_design limit is_ship_size 再 design = event_target）；批量 while = { count = N create_ship = … }；分身限流 export_trigger_value_to_variable = { trigger = count_owned_ship parameters = { limit = { is_ship_size = X } } } 计数封顶（Rozen Maiden suigintou Leader Pack，2776070504，ge_leader_skills.txt 限16）。
+
+落点：set_location = { target = <锚点> distance = N angle = random direction = in_system }；随机距离用 random_list 多分支 distance 30/45/60/75（Nirvana Empire，828731704，create_nirvana_empire_fleet）。
+
+巡逻 AI：queue_actions = { repeat = { find_random_system = { trigger = { id = "自定.trigger.名" max_jumps = 3 type = hyperlane } found_system = { move_to = THIS effect = { id = "自定.effect.名" set_timed_star_flag = … } } } find_closest_planet = { trigger = { id = … } found_planet = { orbit_planet = THIS } } wait = { duration = 90 random = 120 } } }；实测坑（书姬作者注释）：max_jumps = 1 卡拐角、双星星系卡住。
+
+追击：set_fleet_flag = XX_@event_target:<仇家> 标记后 queue_actions repeat find_closest_fleet，trigger 里 prev? = { is_fleet_idle = yes } owner? = { prevprev? = { has_fleet_flag = XX_@prev } }，found_fleet = { attack_fleet = { target = this allow_ftl = yes } } wait = 30；prev?/owner? 空安全问号语法（无尽轮回 setup_attack_player_fleet）。
+
+仇恨与守卫：set_aggro_range_measure_from = self（游走）或 return_point（守家）配 set_aggro_range = 20~30000；passive 加小范围巡游、aggressive 加中范围常规（缤纷多彩 CG_long_long_scripted_effects.txt；ACOT initializer patrol）；set_formation_scale = 2 可改编队密度。
+
+敌我态度：set_faction_hostility = { target = X set_hostile = yes/no set_neutral = … set_friendly = … }，与 set_fleet_stance 独立使用，可接 join_war = event_target（缤纷多彩 CG_crisis_events.txt）。
+
+租借换主：create_fleet 内先 set_owner = 借出国造船再 set_owner = root，set_timed_fleet_flag = { flag = XX days = 7200 } 当租期冷却（Nirvana Empire str_federations_event_effects.txt）；clear_on_owner_change = yes 的 modifier 换主自动清（Tass Cheat Tool，682851228，events/tass_cheat_events_7_ship.txt）。
+
+深空折跃（跨星系移动技能）：scripted_action scope = galactic_object（点目标星系），possible 里 distance = { source = root.from.solar_system min_distance >= 0 max_distance <= root.from.value:<值名> type = euclidean } 判射程，cooldown = from.value:<值名>；on_started 经 on_action 转 system_event（events/ag_ancient_events.txt ag.1233，from=舰队）：set_location = { target = root.star distance = 200 angle = random } 随机环位落点，逐船处理，收尾 clear_fleet_actions = this 加 clear_orders = yes（Ancient Empire 2.2 [Stellaris 4.5]，2389589691，common/scripted_actions/ag_aura_battleship_actions.txt 的 ag_aura_battleship_super_jumpdrive）。
+
+按船型批量重建换装：every_owned_ship limit is_ship_size → switch = { trigger = is_ship_size corvette = { PREV = { create_ship = { random_existing_design = corvette graphical_culture = … } } } … }；单船迁移 = 新 create_fleet 内 create_ship 加 set_location = prev 加 delete_ship = this；带领袖迁移 leader = { save_event_target_as = X } unassign_leader = this 再 set_leader = event_target:X（KDC Story Pack，2737603165，events/TMR_ship_events.txt）。

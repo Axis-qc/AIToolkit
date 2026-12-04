@@ -1,0 +1,24 @@
+NAME: io_pdx_mesh 动画导入性能（50 秒卡顿）
+TYPE: 技术知识点
+IMPORTANCE: 3
+LEN: 2311
+
+【WorkBuddy】【通用】io_pdx_mesh 导入 .anim 的性能问题，2026-09-14 **已修复并验证**。
+
+【问题】插件逐帧逐骨 `bpy.context.scene.frame_set()` + `pose_bone.matrix` 赋值（触发整场景 depsgraph 求值）加每通道 `keyframe_insert`，耗时 O(骨数 x 帧数)。实测 star_eater opening（18 骨 x 251 帧）2.03 秒；stellarite absorb（33 骨 x 900 帧）**50.96 秒**。cProfile：create_anim_keys tottime 41.69 秒（79%）、keyframe_insert 86499 次 10.45 秒（20%），真正的数学只占 **约 0.3 秒**。插件源码原本就标了 `# TODO: this is very slow, create fcurves directly instead of keyframing`。
+
+【修复（用户拍板：新版作默认，旧版保留手动回退）】
+1. 新增 create_anim_keys_fast()：不做 depsgraph 求值。因为「目标姿态 = 父骨姿态 @ 偏移」展开成 matrix_basis 时父骨姿态会被约掉，得到 **basis = rel^-1 @ 偏移**（rel = 父骨 matrix_local^-1 @ 本骨 matrix_local，常量），既不需 frame_set 也不需父骨矩阵；再 decompose 出 loc/quat/scale 直接写 f-curve。
+2. 新增 write_anim_curve()：`kp.clear()` + `kp.add(n)` + 逐点 `kp[i].co = (帧, 值)`（约 1.4 µs/点），并逐点补 BEZIER + AUTO_CLAMPED。
+3. 新增 build_action_curve_map()：预先建 `(data_path, array_index) -> fcurve` 映射。Blender 5.x 的 Action 已无 `.fcurves`，必须遍历 layers -> strips -> channelbags -> fcurves。
+4. 新增 bones_allow_fast_keys()：只要某骨 `use_inherit_rotation=False` 或 `inherit_scale != "FULL"` 就返回 False，**自动回退旧路径**并打日志（插件建骨永远是默认值，所以 PDX 骨架总是走快路径）。详见实体「Blender 骨骼继承旋转与继承缩放」。
+5. 旧函数 create_anim_keys() 原样保留作回退；import_animfile 新增 keyframe_mode 参数（默认 "fast"）；blender_ui.py 的导入对话框新增 `Legacy keyframe method` 勾选框。
+
+【实测结果】absorb 33x900 帧 52.7 秒 -> **1.25 秒（42x）**；breath_loop 33x120 帧 1.37 -> 0.10 秒（14x）；star_eater opening 18x251 帧 2.28 -> 0.07 秒（35x）。
+
+【等价性验证（回归测试：blender后台脚本\verify_fast_keys.py）】两侧 f-curve 集合、每条曲线的关键帧数目、帧号完全相同；最大数值偏差 3.9 / 2.6 / 10.9 ulp（参照 float32 在模型尺度上的精度），占模型尺度 4.6e-7 / 3.1e-7 / 1.3e-6。**不是位相同，是浮点噪声级**——差异源于旧路径多绕了一道 float32 的 depsgraph 往返。
+  注意事项：判定必须用「偏差 / 模型尺度」，不能用「偏差 / f-curve 值」也不能用「偏差 / 该通道量程」——局部值很小的通道（如接近 0 的 location 分量）会把噪声比例放得很大，误判为不通过。
+
+【Blender 5.2 API 实测（关键）】`FCurveKeyframePoints` **没有可用的 foreach_set**：坐标报 `internal error setting the array`（与数组长度无关，list 与 array.array 都失败），枚举属性报 `TypeError: 'str' object cannot be interpreted as an integer`（会往控制台刷屏，试错时果断删掉）；`clear()` 与 `add(n)` 可用；逐点赋值才是可行且够快的路子。Action 类型上查不到 .layers / .fcurves，但实例上 `action.layers` 可用。
+
+【补丁】改动涉及两个文件，插件补丁\ 下各有一份 .orig/.patched/.patch：blender_import_export.patch（526 行）与 blender_ui.patch（33 行，加勾选框）。两个都经 git apply --check 验证可干净重放，重放产物与线上文件逐字节一致。blender_ui.py.orig 是由已知改动反推的（当时未留备份），已验证「反推件 + 改动 = 当前文件」逐字节成立。

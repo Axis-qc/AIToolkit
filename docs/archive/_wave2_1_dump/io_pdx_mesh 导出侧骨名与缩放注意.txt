@@ -1,0 +1,18 @@
+NAME: io_pdx_mesh 导出侧骨名与缩放注意
+TYPE: 技术知识点
+IMPORTANCE: 3
+LEN: 1651
+
+【WorkBuddy】【通用】io_pdx_mesh v0.91 导出侧骨名 / fps / 缩放三项，2026-09-14 **已全部修复并验证**（同批修改均在 pdx_blender/blender_import_export.py）。
+
+【1. 骨名唯一化后遗症（已修）】原行为：export_animfile / export_meshfile 直接用 pose_bone.name 写骨名，重名骨架导出后变成 cube1.001/.002，引擎按名匹配会失败。
+修法：新增 get_export_bone_name(rig, bone_name)。导入骨架时把「Blender 骨名 → 文件原名」记录到 armature 自定义属性 io_pdx_bone_names（create_skeleton 末尾用 map_pdx_bones_to_blender 建表），导出时优先查表还原；表不存在（手建骨架）时退化为「仅当剥离 .NNN 后的名字确在骨架中存在同名骨时才剥离」。
+改了 3 处写入点：export_animfile 的 info 骨元素、export_meshfile 的蒙皮分支与纯骨架分支的 skeleton 骨元素。验证：star_eater 往返导出的 .anim 与 .mesh 骨名列表与原文件逐项相同，重名的 cube1~4 三层名保留、无后缀。
+
+【2. fps 被 int() 截断（已修）】导入侧：改为 float(info.fps) + round()，非整数时打 WARNING 说明「场景 fps 已取整、导出时会还原精确值」，并把精确值存到 rig 属性 io_pdx_anim_fps。导出侧：原来只写 scene.render.fps（且忽略 fps_base）；现改为先算 scene_fps = fps/fps_base，仅当用户没改过场景 fps（|scene_fps - round(存储值)| < 1e-4）时回写存储的精确值，否则尊重用户改动；fps 与 sa/j 的写入顺序调整到 rig 解析之后（write_animfile 固定按 fps/sa/j 顺序写，属性插入顺序无影响）。验证：star_eater 往返 fps 15.06 → 15.0600004196167（与原文件 float32 位级一致）。
+
+【3. 缩放模式静默丢数据（已修）】原行为：导出参数 uniform_scale（UI 勾选框 chk_uniform_scale）与源文件布局不符时无声丢数据。修法：导入时把每根骨的 s 分量数存到 rig 属性 io_pdx_scale_length；导出时若勾了 uniform 但存值为 3（非均匀）→ WARNING「per-axis scale 会被压平丢失」，反之也警告。验证：stellarite_breath_loop 用 uniform_scale=True 导出得到 len(s)={1:33}/samples[s]=2160（已丢数据）且警告正常触发；用 False 导出得到 {3:33}/6480，布局与通道标记直方图与原文件完全一致。
+
+【已知未修】导入时某根骨若无 s 属性会 KeyError（原版文件均写全，未触发）。star_eater 导出后通道标记会比原文件多（原 t12/q3/空2 → 导出 tqs17/空1），数值等价（已验证），引擎读取无害。
+
+【回退 / 补丁】改动前原件与可重放补丁：C:\Users\hp\.workbuddy\pdx_io_mesh_patch\（blender_import_export.py.orig / .patched / .patch）。扩展目录内另有 .bak-20260914-154259。插件自带 updater 只查询不安装，但 Blender 手动更新扩展会重装并抹掉补丁，重装后用 .patch 重放即可。

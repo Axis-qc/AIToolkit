@@ -76,11 +76,20 @@ def _env_or_float(name: str, default: float) -> float:
         return default
 
 
+def _env_flag(name: str, default: bool = True) -> bool:
+    """布尔开关，认 0/false/no/off（忽略大小写）为假，缺省取 default。"""
+    raw = _env_or(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw not in ("0", "false", "no", "off")
+
+
 PHONE_HOST = _env_or("PHONE_HOST")
 PHONE_PORT = _env_or_int("PHONE_PORT", 8022)
 PHONE_USER = _env_or("PHONE_USER")
 PHONE_PASS = _env_or("PHONE_PASS")
 POLL_INTERVAL = _env_or_float("PHONE_POLL_INTERVAL", 3.0)
+MONITOR_ENABLED = _env_flag("PHONE_MONITOR_ENABLED", True)
 HIST_MAX = 200
 SERIES_KEEP = 29000  # 24h 全量时间戳采样环（按条数封顶，3s 采样 ≈ 24h）
 
@@ -348,6 +357,9 @@ def start_poller():
     if _state["started"]:
         return
     _state["started"] = True
+    if not MONITOR_ENABLED:
+        _state["err"] = "监控已关闭（PHONE_MONITOR_ENABLED=false）"
+        return
     if paramiko is None:
         _state["err"] = "backend 缺少 paramiko 依赖（pip install paramiko）"
         return

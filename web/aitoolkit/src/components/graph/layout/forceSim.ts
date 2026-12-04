@@ -1,19 +1,22 @@
 /**
- * 自研力导向布局内核。
+ * 自研三维力导向布局内核。
  *
- * 面向本项目实测规模调参：621 个实体、898 条边、平均度数 3.07、最大度数 14。
+ * 面向本项目实测规模调参：3359 个实体、4457 条边、最大度数 266、度数中位数 1。
  * 布局目标不是层级排布，而是关系网——同类实体自然聚成团，
  * 连通分量彼此分开，孤立节点被推到外围。
  *
  * 三类力：
- *   斥力    Barnes-Hut 四叉树近似，按度数衰减，避免枢纽把邻居推得过远
+ *   斥力    Barnes-Hut 八叉树近似，按度数衰减，避免枢纽把邻居推得过远
  *   弹簧力  沿边把相连节点拉近，强度随两端度数衰减
  *   向心力  按度数反向加权把游离节点收拢，孤立节点权重最低故飘在外围
  *
- * 内核不做任何绘制，只维护坐标与速度；渲染由 renderer 负责。
+ * 维度从二维扩到三维后，力参数沿用二维实测值：斥力与弹簧的作用形式与维度无关，
+ * 只是多一个 z 分量。三维空间体积更大，同参数下节点自然分得更开。
+ *
+ * 内核不做任何绘制，只维护坐标与速度；渲染由 scene3d 负责。
  */
 
-import { applyRepulsion, type QuadBody } from './quadtree'
+import { applyRepulsion3D, type OctBody } from './octree'
 
 /** 传入内核的实体输入。 */
 export interface SimInputNode {
@@ -22,7 +25,7 @@ export interface SimInputNode {
   degree: number
   /** 重要度。 */
   importance: number
-  /** 是否固定根节点（参与初始环形排布）。 */
+  /** 是否固定根节点。 */
   isRoot: boolean
 }
 
@@ -31,11 +34,10 @@ export interface SimNode {
   id: string
   x: number
   y: number
+  z: number
   vx: number
   vy: number
-  /** 非空表示被用户拖拽固定，布局不再移动它。 */
-  fx: number | null
-  fy: number | null
+  vz: number
   degree: number
   importance: number
   isRoot: boolean
@@ -49,7 +51,7 @@ export interface SimLink {
 export interface ForceConfig {
   /** 斥力全局系数。 */
   repulsion: number
-  /** 四叉树近似阈值。 */
+  /** 八叉树近似阈值。 */
   theta: number
   /** 理想弹簧长度。 */
   linkDistance: number
@@ -64,14 +66,13 @@ export interface ForceConfig {
 }
 
 /**
- * 默认参数。取值为对真实图谱（622 节点 / 898 边）实测扫描的结果。
- * 斥力与理想边长较早期版本上调，让团块之间拉开空隙、结构层次更清楚。
+ * 默认参数。斥力与理想边长沿用二维版对真实图谱的实测值，
+ * theta 略放宽到 0.78：三维八叉树每层多一倍子节点，单帧成本比二维高，
+ * 稍激进的近似把耗时压回可接受范围，视觉上无差别。
  */
 export const DEFAULT_CONFIG: ForceConfig = {
   repulsion: 3200,
-  // 单帧实测约 0.65ms，远低于 16.7ms 的 60fps 预算，
-  // 因此取比常用值 0.9 更小的 theta 换取更高的斥力精度。
-  theta: 0.72,
+  theta: 0.78,
   linkDistance: 105,
   linkStrength: 0.42,
   centering: 0.06,
@@ -90,20 +91,21 @@ export class ForceSimulation {
   private alpha = 1
   private alphaMin = 0.002
   private alphaDecay: number
-  private bodies: QuadBody[] = []
+  private bodies: OctBody[] = []
   private forceX: Float64Array = new Float64Array(0)
   private forceY: Float64Array = new Float64Array(0)
+  private forceZ: Float64Array = new Float64Array(0)
   private adjacency: number[][] = []
 
   constructor(config: Partial<ForceConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config }
-    // 约 260 帧退火到 alphaMin，60fps 下 4 秒出头收敛。
+    // 约 260 帧退火到 alphaMin。
     this.alphaDecay = 1 - Math.pow(this.alphaMin, 1 / 260)
   }
 
-  /** 重新加热，用于拖拽或结构变化后继续收敛。 */
-  reheat(alpha = 0.45): void {
-    this.alpha = Math.min(1, Math.max(this.alpha, alpha))
+  /** 当前退火温度，0 表示已完全收敛。 */
+  get temperature(): number {
+    return this.alpha
   }
 
   /**
@@ -119,11 +121,16 @@ export class ForceSimulation {
     this.nodes.length = 0
     this.links.length = 0
     this.adjacency = new Array<number[]>(count)
-    this.bodies = new Array<QuadBody>(count)
+    this.bodies = new Array<OctBody>(count)
     this.forceX = new Float64Array(count)
     this.forceY = new Float64Array(count)
+    this.forceZ = new Float64Array(count)
 
-    // 初始位置用黄金角螺旋铺开，近似均匀分布，比随机撒点收敛更快且结果稳定。
+    /*
+     * 初始位置用球面斐波那契螺旋铺开，近似均匀分布在球壳内，
+     * 比随机撒点收敛更快、结果更稳定，也比平面螺旋更适合三维——
+     * 平面螺旋会让所有节点起始共面，斥力方向退化成一团薄片。
+     */
     for (let i = 0; i < count; i++) {
       const input = inputNodes[i]!
       this.adjacency[i] = []
@@ -131,30 +138,37 @@ export class ForceSimulation {
       const prev = prevById.get(input.id)
       let x: number
       let y: number
+      let z: number
       if (prev) {
         x = prev.x
         y = prev.y
+        z = prev.z
       } else {
-        const angle = i * 2.399963
-        const radius = 12 * Math.sqrt(i + 1)
-        x = Math.cos(angle) * radius
-        y = Math.sin(angle) * radius
+        // 黄金角螺旋在球面上的三维推广。
+        const t = (i + 0.5) / count
+        const polar = Math.acos(1 - 2 * t)
+        const azimuth = i * 2.399963
+        const radius = 14 * Math.cbrt(i + 1)
+        const sinPolar = Math.sin(polar)
+        x = sinPolar * Math.cos(azimuth) * radius
+        y = sinPolar * Math.sin(azimuth) * radius
+        z = Math.cos(polar) * radius
       }
 
       this.nodes.push({
         id: input.id,
         x,
         y,
+        z,
         vx: 0,
         vy: 0,
-        fx: null,
-        fy: null,
+        vz: 0,
         degree: input.degree,
         importance: input.importance,
         isRoot: input.isRoot,
       })
 
-      this.bodies[i] = { x, y, charge: 1 + Math.sqrt(input.degree) * 0.5 }
+      this.bodies[i] = { x, y, z, charge: 1 + Math.sqrt(input.degree) * 0.5 }
     }
 
     // links 的 source/target 已经是 inputNodes 的下标（由调用方映射好），
@@ -184,31 +198,37 @@ export class ForceSimulation {
     const config = this.config
 
     // 弹簧力的距离截断上限。必须严格大于理想边长，否则 bias 会恒为负、
-    // 弹簧力整体反转成推远——筛选到少量节点时就会节点飞散、长线横穿画布。
+    // 弹簧力整体反转成推远——筛选到少量节点时就会节点飞散、长线横穿画面。
     // 因此上限只与理想边长挂钩，绝不与节点数挂钩。
     const maxDistance = config.linkDistance * 4
 
     this.forceX.fill(0)
     this.forceY.fill(0)
+    this.forceZ.fill(0)
 
-    // 1) 斥力：Barnes-Hut 近似
+    // 1) 斥力：Barnes-Hut 八叉树近似
     for (let i = 0; i < count; i++) {
       const node = nodes[i]!
       const body = this.bodies[i]!
       body.x = node.x
       body.y = node.y
+      body.z = node.z
     }
-    applyRepulsion(this.bodies, config.theta, config.repulsion, this.forceX, this.forceY)
+    applyRepulsion3D(
+      this.bodies, config.theta, config.repulsion,
+      this.forceX, this.forceY, this.forceZ,
+    )
 
     // 2) 弹簧力：只沿真实边施力，强度随两端度数衰减。
-    // 符号约定：dx = target - source。距离大于理想长度时把两端拉近，
-    // 因此 target 沿 -dx、source 沿 +dx 受力。
+    // 符号约定：d = target - source。距离大于理想长度时把两端拉近，
+    // 因此 target 沿 -d、source 沿 +d 受力。
     for (const link of this.links) {
       const source = nodes[link.source]!
       const target = nodes[link.target]!
       const dx = target.x - source.x
       const dy = target.y - source.y
-      let distance = Math.sqrt(dx * dx + dy * dy)
+      const dz = target.z - source.z
+      let distance = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (distance < 1) distance = 1
       if (distance > maxDistance) distance = maxDistance
 
@@ -218,10 +238,13 @@ export class ForceSimulation {
 
       const fx = dx * bias * scale
       const fy = dy * bias * scale
+      const fz = dz * bias * scale
       this.forceX[link.target] = this.forceX[link.target]! - fx
       this.forceY[link.target] = this.forceY[link.target]! - fy
+      this.forceZ[link.target] = this.forceZ[link.target]! - fz
       this.forceX[link.source] = this.forceX[link.source]! + fx
       this.forceY[link.source] = this.forceY[link.source]! + fy
+      this.forceZ[link.source] = this.forceZ[link.source]! + fz
     }
 
     // 3) 向心力：度数越高权重越大，枢纽锚在中心，叶子与孤立节点留在外围。
@@ -233,6 +256,7 @@ export class ForceSimulation {
       const weight = 0.35 + Math.min(1, node.degree / 8) * 0.65
       this.forceX[i] = this.forceX[i]! - node.x * strength * weight
       this.forceY[i] = this.forceY[i]! - node.y * strength * weight
+      this.forceZ[i] = this.forceZ[i]! - node.z * strength * weight
     }
 
     // 4) 积分：所有力统一乘 alpha 后退火，再施加速度阻尼与位移上限。
@@ -242,28 +266,24 @@ export class ForceSimulation {
     for (let i = 0; i < count; i++) {
       const node = nodes[i]!
 
-      if (node.fx !== null && node.fy !== null) {
-        node.x = node.fx
-        node.y = node.fy
-        node.vx = 0
-        node.vy = 0
-        continue
-      }
-
       let vx = (node.vx + this.forceX[i]! * alphaScale) * decay
       let vy = (node.vy + this.forceY[i]! * alphaScale) * decay
+      let vz = (node.vz + this.forceZ[i]! * alphaScale) * decay
 
-      const speed = Math.sqrt(vx * vx + vy * vy)
+      const speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
       if (speed > config.maxVelocity) {
         const clamp = config.maxVelocity / speed
         vx *= clamp
         vy *= clamp
+        vz *= clamp
       }
 
       node.vx = vx
       node.vy = vy
+      node.vz = vz
       node.x += vx
       node.y += vy
+      node.z += vz
 
       // 兜底：任何异常都不让坐标溢出到不可绘制区域。
       if (!Number.isFinite(node.x) || Math.abs(node.x) > POSITION_LIMIT) {
@@ -274,8 +294,12 @@ export class ForceSimulation {
         node.y = Number.isFinite(node.y) ? Math.sign(node.y) * POSITION_LIMIT : 0
         node.vy = 0
       }
+      if (!Number.isFinite(node.z) || Math.abs(node.z) > POSITION_LIMIT) {
+        node.z = Number.isFinite(node.z) ? Math.sign(node.z) * POSITION_LIMIT : 0
+        node.vz = 0
+      }
 
-      if (!moved && (vx * vx + vy * vy) > 0.01) moved = true
+      if (!moved && (vx * vx + vy * vy + vz * vz) > 0.01) moved = true
     }
 
     // 5) 退火
@@ -285,45 +309,33 @@ export class ForceSimulation {
     return moved || this.alpha > 0
   }
 
-  /** 把某个节点按拖拽目标固定。 */
-  pin(index: number, x: number, y: number): void {
-    const node = this.nodes[index]
-    if (!node) return
-    node.fx = x
-    node.fy = y
-  }
-
-  /** 解除固定。release 为 true 时恢复自由，否则停在当前位置。 */
-  unpin(index: number, release: boolean): void {
-    const node = this.nodes[index]
-    if (!node) return
-    if (release) {
-      node.fx = null
-      node.fy = null
-    } else {
-      node.fx = node.x
-      node.fy = node.y
-    }
-  }
-
   /** 某个节点的一跳邻居下标，用于高亮邻域。 */
   neighborsOf(index: number): number[] {
     return this.adjacency[index] ?? []
   }
 
-  /** 全部节点的包围盒，用于自动适配视口。 */
-  bounds(): { minX: number; minY: number; maxX: number; maxY: number } {
-    if (this.nodes.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+  /** 全部节点的轴对齐包围盒，用于自动适配相机。 */
+  bounds(): {
+    minX: number; minY: number; minZ: number
+    maxX: number; maxY: number; maxZ: number
+  } {
+    if (this.nodes.length === 0) {
+      return { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 }
+    }
     let minX = Infinity
     let minY = Infinity
+    let minZ = Infinity
     let maxX = -Infinity
     let maxY = -Infinity
+    let maxZ = -Infinity
     for (const node of this.nodes) {
       if (node.x < minX) minX = node.x
       if (node.y < minY) minY = node.y
+      if (node.z < minZ) minZ = node.z
       if (node.x > maxX) maxX = node.x
       if (node.y > maxY) maxY = node.y
+      if (node.z > maxZ) maxZ = node.z
     }
-    return { minX, minY, maxX, maxY }
+    return { minX, minY, minZ, maxX, maxY, maxZ }
   }
 }

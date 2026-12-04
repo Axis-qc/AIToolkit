@@ -1,0 +1,18 @@
+NAME: Stellaris 光束弹改实体弹（projectile_gfx_beam → ballistic entity）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1579
+
+【通用】Stellaris 把「贴图光束弹」改成「entity 实体弹」的完整改法与三层注册链，2026-09-20 在 Special Effects Beautification mod 的 mutations.txt 上实测落地（游戏 Pegasus v4.4.6）。
+
+判定要改哪些条目：beam 弹靠 texture 拉出一条细光束（有 width / texture_tiling / texture_scroll_speed / hit 与 miss 的 alpha_curve / texture），ballistic 实体弹靠 entity 挂粒子（有 entity / speed / max_duration，没有 width 与 texture）。同一批武器常同时存在于 ballistics.txt 与 mutations.txt，按贴图关键词 grep 能一次找出全部候选。
+
+三层注册链缺一不可：① gfx/projectiles/*.txt 里写 projectile_gfx_ballistic 并指定 entity；② gfx/models/combat_items/*.asset 里定义 entity；③ gfx/particles/*.gfx 注册 pdxparticle，并 gfx/particles/combat/*.asset 定义 particle。
+
+实体弹的 entity 可以完全不挂 pdxmesh，只做粒子载体，这是原版点防御 flak_pd_N_entity 的写法：default_state = idle，state 里一个 event = { time = 0 particle = "xxx_effect" keep_particle = yes }，靠 entity 的 scale 控制弹丸大小。点防御实测用 speed = 200.0 / max_duration = 3。
+
+粒子用 gfx/models/combat_items/advent_bolt_greyscale_glow.dds 配 shader = ParticleAdditive，靠 particle_yaw = -90 与 particle_pitch = { 90 90 } 把发光条沿飞行轴拉长；颜色由 color 的 x/y/z 决定，所以同一个粒子模板换颜色就能派生多种弹丸。点防御现有三色为灰白 210/210/218、翠绿 120/255/140、亮红 255/110/90。弹丸方向轴实测参考：particle_yaw = -90 与 particle_pitch = 90 下，x 正值是弹丸后方（拖尾方向），x 负值是弹丸前方，z 是侧方。
+
+改 beam 为 ballistic 时要删掉 width、texture_scroll_speed、texture_tiling、stretch_to_fit、texture、hit {}、miss {}，加上 entity、speed、max_duration；hit_entity / shield_hit_entity / muzzle_flash_entity 与 shield_impact 原样保留即可，因为命中与开火特效是独立注册的，不受弹丸主体改动影响。color 通常统一写成 { 1.0 1.0 1.0 1.0 }，颜色交给粒子。
+
+踩坑提醒：pdxparticle 的 type 必须在某个 .asset 里有同名 particle 定义，否则 WebStorm 报「无法解析值表达式，期望匹配 <particle_type>」。mod 里若早已存在这类报错，说明那颗粒子本来就没定义，属于历史遗留，不是本次改动引入的。

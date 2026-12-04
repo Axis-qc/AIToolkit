@@ -1,0 +1,18 @@
+NAME: 护盾吃国家色：引擎不注入护盾受击实体（2026-09 实机结论）
+TYPE: 技术知识点
+IMPORTANCE: 2
+LEN: 1457
+
+【通用】护盾帝国色诊断实验的实机结论（2026-09-24 实机验收，Stellaris Cygnus v4.5.0）：**引擎不会给护盾受击实体注入国家色，这条路走不通。**
+
+【实验内容】从原版抄 gfx/FX/pdxmesh.shader 覆盖到 Special Effects Beautification，在 NinthKind 常量缓冲末尾追加 #SGameShipConstants + float4 PrimaryColor + vEmissiveRecolorCrunch，并在两个护盾像素 MainCode（PixelPdxMeshShieldFlipBook / PixelPdxMeshShieldUVStretch）的 return 前插入探针：vExFed = saturate(PrimaryColor.a*1000)；vColor.rgb = lerp(float3(0,1,0), saturate(PrimaryColor.rgb*1.5+0.15), vExFed)。
+
+【实机结果】护盾受击显示为**纯绿色**，即 vExFed=0，PrimaryColor.a 为 0。同时证明两件事：1) 着色器覆盖与新增字段的做法本身有效（探针执行了，说明文件被加载、NinthKind 扩展后布局正确、着色器编译通过）；2) 引擎对护盾受击实体不填充 #SGameShipConstants，因此该标记拿不到数据。
+
+【为何如此：护盾实体不是舰船实体】护盾受击实体由引擎在命中点临时生成（small/medium/large_shield_impact_entity），它是特效实体而非舰船实体，所以 #SGameShipConstants 这套「舰船数据」根本不会往它身上写。对比：nomads_01_hero_ship_01_shield_mesh_01_entity（第 921-930 行）虽然是个护盾泡实体，但它是**舰船自己 .asset 里定义的子实体**（由舰船 event 挂载，见第 104/120 行 event = { node="shield_effect" entity=... }），属于舰船实体树，所以能拿到国家色；而受击特效是全局定义的独立实体，拿不到。这是两者的关键区别。
+
+【另一种思路（本次未验证）：给自己挂护盾做在舰船上】既然舰船自己的子实体能拿到国家色，可走 nomads 那条路：自建一个护盾泡 mesh+实体，在目标舰船的 .asset 里用 event 挂载。代价是要改每艘舰船的 .asset。行星侧对应入口是 common/planet_classes/00_planet_classes.txt 第 847 行 overlay_entity = "planet_shield_effect_entity"。注意 nomads 那个护盾用的是 PdxMeshFlowAdditive（非投影到椭球面），与受击特效的椭球投影不同。
+
+【error.log 无异常】实验后 error.log（1927 行，时间戳与当前一致）中 pdxmesh/Compile error/Failed adding/shield 全部零命中，佐证覆盖文件加载无错误。
+
+【回退】删除 Special Effects Beautification\gfx\FX\pdxmesh.shader 即恢复原版；原版文件一字未改。该文件带探针不能长期保留。

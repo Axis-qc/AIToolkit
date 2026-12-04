@@ -1,0 +1,18 @@
+NAME: 知识图谱_检索引擎
+TYPE: 技术知识点
+IMPORTANCE: 8
+LEN: 1507
+
+【本机】知识图谱检索引擎现状（2026-09-26 复核）。
+
+字面臂已于 2026-09-26 整文件删除：原实现在 backend/app/core/graph_search.py，含 search_entities 与 _extract_search_keywords 的分词加权子串匹配，以及同文件导出的 get_pinned_entities。MCP 工具 search_memory 与 memory.search 一并删除。删除依据是它作为主检索臂对任务型输入无效：计分完全由 query 切词驱动，「帮我把这个数值改一下」与「先确认再动手原则」没有任何字符重叠，字面得分为零。get_pinned_entities 已迁至 graph_crud.py，固定注入通道不受影响。详见实体「知识图谱·语义检索改造 2026-09-26」。
+
+向量臂：backend/app/core/embedding.py 是本地 ONNX 嵌入实现，FastEmbed + bge-small-zh-v1.5（512 维，纯 CPU，懒加载，模型缓存钉在 backend/data/models，走 hf-mirror）。build_entity_text 把 name 重复 2 次加权、type 附一次、正文剥环境前缀后截断 400 字、relations 只取关系名不展开。向量以 JSON 文本配内容指纹存入 entities.embedding 列，格式 {"v":[...],"f":"指纹"}；recall 检索时指纹不符就地重算（自愈式），semantic_search 只统计不重算。db.py 建表第 101 行与迁移第 200 行均已含该列，从源码重建库不会丢列。recall._vector_arm 与 semantic_search 都直接调 emb.encode_one(原话)、不做切词，走 numpy cosine_matrix 批量算余弦。覆盖率实测 682 条活跃实体全部 fresh（stale 0、missing 0）。
+
+余弦实测（2026-09-26，阈值关掉取全量）：「覆盖写入之前要不要先备份」对「数据变更前先备份原则」0.6747 排第 1；「把那个旧文件删掉吧」对「文件删除规则-回收站机制（修正）」0.6369 排第 4，前三是同族删除实体；「今天天气不错」最高仅 0.4058（无关输入地板）；「帮我把这个数值改一下」最高 0.5956 且全是无关实体，印证任务型输入带不出规则是机制限制而非阈值问题。阈值三档：VECTOR_MIN_COSINE=0.45、无字面证据时曾用的 LONELY=0.52、调用方明确判无关的 DECLINED=0.60。注意 0.52 附近无关与相关分布重叠，实测该档拦不掉多少（「把那个旧文件删掉吧」保留 39 条），靠阈值切不干净。
+
+重要：正常注入通道的默认路径不经过向量。recall() 主路径把全部条目名编号列给模型挑（选择式），挑中即直接返回；嵌入模型只在选择式故障降级、或调用方显式传非空 keywords 时参与。纯嵌入模型筛选的入口是独立工具 semantic_search。
+
+importance 与 pinned 都不参与任何检索排序：importance 只影响固定注入顺序（get_pinned_entities 的 ORDER BY importance DESC），pinned 只决定是否进固定注入通道。
+
+活跃实体总数 682（2026-09-26 实测；671、653、681 均已过时）。
