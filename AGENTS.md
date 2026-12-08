@@ -79,8 +79,6 @@ AIToolkit/
 │   │   │   ├── config_loader.py # graph_config.yaml 加载器
 │   │   │   ├── graph_config.yaml # 图谱配置
 │   │   │   └── logger.py      # 日志
-│   │   └── models/
-│   │       └── graph_tool.py  # 请求/响应 Pydantic 模型
 │   └── requirements.txt
 └── web/aitoolkit/
     ├── vite.config.ts          # proxy /api → 127.0.0.1:18000
