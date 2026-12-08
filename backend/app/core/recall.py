@@ -53,6 +53,15 @@ def _id_name_map(rows) -> dict:
     return {row["id"]: row["name"] for row in rows}
 
 
+async def relation_name_map() -> dict:
+    """全库 id→name 映射。只取两列，走 idx_entities_ver 覆盖索引。"""
+    db = await _connect()
+    cur = await db.execute(
+        "SELECT id, name FROM entities WHERE deprecated_at IS NULL"
+    )
+    return _id_name_map(await cur.fetchall())
+
+
 def _row_text_and_fp(row, id_to_name: dict | None = None) -> tuple[str, str]:
     """一次拼出编码文本与它的指纹。
 
@@ -192,19 +201,23 @@ async def _encode_and_store(pending: list[tuple[str, str, str]]) -> dict:
     return out
 
 
-async def _heal_rows(rows) -> dict:
+async def _heal_rows(rows, id_to_name: dict | None = None) -> dict:
     """对一批行做指纹校验并自愈，返回向量、时间戳与统计。
 
     指纹不符或缺向量的就地重编码并写回，符合的直接复用库里已存的向量；
     因此重复调用是廉价的。返回的 vectors 覆盖所有成功取到向量的行。
+
+    id_to_name 由调用方传入（它手里的 rows 已含 id 与 name）；不传时才自己查，
+    避免每次增量刷新都白读一遍全表。
     """
     vectors: dict[str, list[float]] = {}
     stamps: dict[str, str] = {}
     pending: list[tuple[str, str, str]] = []
 
-    # relations 的引用是 id，编码前要换成名字。用活跃实体的 id→name 建映射，
-    # 指向已删实体的 id 解析不到，那类条目本就不该进编码。
-    id_to_name = _id_name_map(await _load_all_entities())
+    # relations 的引用是 id，编码前要换成名字。指向已删实体的 id 解析不到，
+    # 那类条目本就不该进编码。
+    if id_to_name is None:
+        id_to_name = await relation_name_map()
 
     for row in rows:
         name = row["name"]
@@ -246,11 +259,13 @@ async def refresh_embeddings(names: list[str] | None = None) -> dict:
 
 async def _refresh_embeddings_locked(names: list[str] | None = None) -> dict:
     rows = await _load_all_entities()
+    # 全表已读，映射直接建；names 过滤后仍用这份完整映射
+    id_to_name = _id_name_map(rows)
     if names is not None:
         wanted = set(names)
         rows = [r for r in rows if r["name"] in wanted]
 
-    heal = await _heal_rows(rows)
+    heal = await _heal_rows(rows, id_to_name)
     result = {
         "checked": len(rows),
         "updated": heal["healed"],
@@ -347,7 +362,8 @@ async def _rebuild(names: list[str] | None = None) -> dict:
     if names is None:
         async with _refresh_lock:
             rows = await _load_all_entities()
-            heal = await _heal_rows(rows)
+            # 全量路径：rows 就是全库活跃实体，映射直接从中建，不必再查一次
+            heal = await _heal_rows(rows, _id_name_map(rows))
         order = [r["name"] for r in rows if r["name"] in heal["vectors"]]
         _cache_names = order
         _cache_matrix = _to_matrix(np, [heal["vectors"][n] for n in order])
@@ -356,7 +372,8 @@ async def _rebuild(names: list[str] | None = None) -> dict:
 
     async with _refresh_lock:
         rows = await _load_entities_by_names(list(names))
-        heal = await _heal_rows(rows)
+        # 增量路径只读到这几条，映射不全，单独查一次 id→name（两列，约 2ms）
+        heal = await _heal_rows(rows, await relation_name_map())
     added = [r["name"] for r in rows if r["name"] in heal["vectors"]]
     touched = set(names) | set(added)
 
@@ -428,6 +445,7 @@ if __name__ == "__main__":
         try:
             if "--check" in sys.argv:
                 rows = await _load_all_entities()
+                id_to_name = _id_name_map(rows)
                 total = len(rows)
                 fresh = 0
                 stale = 0
@@ -436,7 +454,7 @@ if __name__ == "__main__":
                     _vector, stored_fp = _parse_embedding_cell(row["embedding"])
                     if _vector is None:
                         empty += 1
-                    elif stored_fp == _fingerprint_of(row):
+                    elif stored_fp == _fingerprint_of(row, id_to_name):
                         fresh += 1
                     else:
                         stale += 1

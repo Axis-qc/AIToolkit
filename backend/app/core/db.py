@@ -207,37 +207,6 @@ async def _ensure_entity_id(db):
     await db.commit()
 
 
-async def _migrate_relation_ids(db):
-    """把 relations 里的 name 快照收敛成纯 id 引用，幂等。
-
-    早期实现把目标名也存进 JSON，改名时要全表扫描同步；改成编码时按 id 现查之后，
-    名字不再需要入库。这里把存量条目里的 name 去掉（指向不存在实体的条目没有
-    id 可留，整条保留原样交给体检报出来）。
-    """
-    cur = await db.execute("SELECT id, relations FROM entities")
-    changed = 0
-    for row in await cur.fetchall():
-        raw = row["relations"] or "[]"
-        try:
-            rels = json.loads(raw)
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if not isinstance(rels, list):
-            continue
-        dirty = False
-        for rel in rels:
-            if isinstance(rel, dict) and rel.get("id") and rel.get("name"):
-                rel.pop("name", None)
-                dirty = True
-        if dirty:
-            await db.execute(
-                "UPDATE entities SET relations=? WHERE id=?",
-                (json.dumps(rels, ensure_ascii=False), row["id"]),
-            )
-            changed += 1
-    await db.commit()
-
-
 async def init_db():
     db = await _connect()
     await db.executescript("""
@@ -407,7 +376,6 @@ async def init_db():
             pass
     await _ensure_history_stale_check(db)
     await _ensure_entity_id(db)
-    await _migrate_relation_ids(db)
     try:
         await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_entities_stale ON entities(stale_marked_at)

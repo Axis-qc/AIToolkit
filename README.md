@@ -149,8 +149,6 @@ AIToolkit/
 │       │   ├── memory.py         # 业务编排（直调 graph 子模块）
 │       │   ├── config.py         # pydantic-settings 配置（加载 .env）
 │       │   └── logger.py         # 日志
-│       └── models/
-│           └── graph_tool.py     # 请求/响应 Pydantic 模型
 └── web/aitoolkit/
     ├── vite.config.ts            # proxy /api → 127.0.0.1:18000
     └── src/

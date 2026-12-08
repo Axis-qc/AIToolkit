@@ -187,8 +187,17 @@ class GraphNode(BaseModel):
             "从正文抄词没有增量，那本来就在摘要里。"
         ),
     )
-    relations: list[dict] = Field(default_factory=list, description="关系声明，如 [{name:目标实体,rel:了解}]")
-    properties: dict = Field(default_factory=dict, description="附加属性")
+    relations: list[dict] | None = Field(
+        default=None,
+        description=(
+            "关系声明，如 [{name:目标实体,rel:了解}]。不传则保持库里原关系不变，"
+            "传空数组才表示清空。"
+        ),
+    )
+    properties: dict | None = Field(
+        default=None,
+        description="附加属性。不传则保持库里原属性不变，传空对象才表示清空。",
+    )
     importance: int | None = Field(
         default=None,
         ge=1,

@@ -203,8 +203,8 @@ def _validate_relations_payload(relations) -> tuple[str | None, list[str]]:
     警告表示可以继续回滚，但有个别条目会被索引跳过。
 
     分两档的理由：回滚的价值就是「把正文救回来」，不能因为一条脏关系
-    就把整个回滚拒掉。缺失 name 键属于结构损坏（历史上会让索引重建抛
-    KeyError、留下半成品），要拦；name 为空只是产生一条无意义的悬空边，
+    就把整个回滚拒掉。既无 id 又无 name 属于结构损坏（指向不明，写进索引
+    只会是悬空边），要拦；目标为空只是产生一条无意义的悬空边，
     交给 refresh_relation_index 跳过并如实报出来即可。
     """
     warnings: list[str] = []
@@ -213,14 +213,11 @@ def _validate_relations_payload(relations) -> tuple[str | None, list[str]]:
     for i, rel in enumerate(relations):
         if not isinstance(rel, dict):
             return f"快照里的 relations[{i}] 不是对象，拒绝回滚以免写坏索引", warnings
-        if "name" not in rel:
-            return (f"快照里的 relations[{i}] 缺少 name 键，结构已损坏；"
+        # 引用目标是 id；早期快照存的是 name。两者都没有就等于这条关系没有指向
+        if not rel.get("id") and not rel.get("name"):
+            return (f"快照里的 relations[{i}] 既无 id 也无 name，结构已损坏；"
                     f"拒绝回滚以免留下「正文已改、索引未重建」的半成品。"
                     f"可用 update_memory 先修好该条关系再回滚"), warnings
-        if not rel.get("name"):
-            warnings.append(
-                f"relations[{i}] 的 name 为空（{rel.get('name')!r}），"
-                f"该条不会写入关系索引（避免指向空名字的悬空边）")
     return None, warnings
 
 
@@ -366,8 +363,18 @@ async def _with_relation_ids(db, relations: list | None) -> list:
     """
     if not relations:
         return []
-    cur = await db.execute("SELECT id, name FROM entities")
-    id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
+    wanted = {
+        rel["name"] for rel in relations
+        if isinstance(rel, dict) and not rel.get("id") and rel.get("name")
+    }
+    id_by_name: dict[str, int] = {}
+    if wanted:
+        placeholders = ",".join("?" for _ in wanted)
+        cur = await db.execute(
+            f"SELECT id, name FROM entities WHERE name IN ({placeholders})",
+            tuple(wanted),
+        )
+        id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
     out: list = []
     for rel in relations:
         if not isinstance(rel, dict):
@@ -410,6 +417,7 @@ async def _backfill_relation_ids(db, entity_name: str):
         target_id = id_by_name.get(rel["name"])
         if target_id is not None:
             rel["id"] = target_id
+            rel.pop("name", None)
             dirty = True
     if dirty:
         await db.execute(
@@ -480,11 +488,17 @@ async def upsert_entity(
     summary/keywords 是检索专用层：summary 为空且调用方没显式给值时，
     沿用库里已有的 summary（不给就清空会让每次重写正文都丢掉人工调的摘要）。
     keywords 同理，None 表示「不改」，空列表表示「显式清空」。
+    relations 与 props 同样是 None 表示不改，空列表/空字典才表示清空——
+    否则重放同一节点会把已有关联与属性一起抹掉（MCP 的 GraphNode 默认给的是
+    空列表与空字典，调用方没写这两个字段时也是这样传进来的）。
     """
     db = await _connect()
     now = now_ts()
-    relations_json = json.dumps(await _with_relation_ids(db, relations), ensure_ascii=False)
-    props_json = json.dumps(props or {}, ensure_ascii=False)
+    relations_json = (
+        json.dumps(await _with_relation_ids(db, relations), ensure_ascii=False)
+        if relations is not None else None
+    )
+    props_json = json.dumps(props, ensure_ascii=False) if props is not None else None
 
     # 检查是否存在——决定 created_at
     cur = await db.execute(
@@ -506,6 +520,13 @@ async def upsert_entity(
             json.dumps(keywords, ensure_ascii=False) if keywords is not None
             else (row["keywords"] or "[]")
         )
+        # relations / properties 没传就沿用库里的，传空才表示显式清空
+        effective_relations = (
+            relations_json if relations_json is not None else (row["relations"] or "[]")
+        )
+        effective_props = (
+            props_json if props_json is not None else (row["properties"] or "{}")
+        )
         # 同值重放不存快照。save() 每次都调 upsert_entity，重放同一份内容
         # 若照样各存一版，N 版额度会被同一份内容吃满，把真正需要的那版
         # （含原始正文的）挤出窗口，回滚就再也回不到改动前了（实测确认）。
@@ -514,8 +535,8 @@ async def upsert_entity(
             and (content or "") == (row["content"] or "")
             and (new_summary or "") == (row["summary"] or "")
             and _same_json(keywords_json, row["keywords"], [])
-            and _same_json(relations_json, row["relations"], [])
-            and _same_json(props_json, row["properties"], {})
+            and _same_json(effective_relations, row["relations"], [])
+            and _same_json(effective_props, row["properties"], {})
             and int(is_root) == int(row["is_root"] or 0)
             and (stale_check is None or int(stale_check) == int(row["stale_check"]))
         ):
@@ -527,8 +548,8 @@ async def upsert_entity(
         await db.execute(
             "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
             "relations=?, properties=?, is_root=?, stale_check=?, updated_at=? WHERE name=?",
-            (etype, content, new_summary, keywords_json, relations_json,
-             props_json, int(is_root), effective_stale_check, now, name),
+            (etype, content, new_summary, keywords_json, effective_relations,
+             effective_props, int(is_root), effective_stale_check, now, name),
         )
     else:
         keywords_json = json.dumps(keywords or [], ensure_ascii=False)
@@ -540,8 +561,10 @@ async def upsert_entity(
             "INSERT INTO entities (name, type, content, summary, keywords, relations, "
             "properties, is_root, stale_check, created_at, updated_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, etype, content, new_summary, keywords_json, relations_json,
-             props_json, int(is_root), effective_stale_check, now, now),
+            (name, etype, content, new_summary, keywords_json,
+             relations_json if relations_json is not None else "[]",
+             props_json if props_json is not None else "{}",
+             int(is_root), effective_stale_check, now, now),
         )
     await db.commit()
 
@@ -651,20 +674,33 @@ async def update_entity(
 
     # ── 重命名：只改 name，id 不变，关系引用不受影响 ──
     if new_name is not None and new_name != name:
-        # 目标名称已被占用则报错
+        # name 是 UNIQUE，软删行也占着名字，所以不能只查活跃行
         check = await (await db.execute(
-            "SELECT name FROM entities WHERE name=? AND deprecated_at IS NULL", (new_name,)
+            "SELECT name, deprecated_at FROM entities WHERE name=?", (new_name,)
         )).fetchone()
         if check:
-            raise ValueError(f"目标名称「{new_name}」已被其他实体占用")
+            if check["deprecated_at"] is None:
+                raise ValueError(f"目标名称「{new_name}」已被其他实体占用")
+            raise ValueError(
+                f"目标名称「{new_name}」被一条已软删除的实体占着"
+                f"（作废于 {check['deprecated_at']}）；name 唯一，软删行也占名。"
+                f"先物理清理该行或换一个名称"
+            )
 
         # 改名前的旧状态存一版，改错了能回滚回来
         await _snapshot_entity(db, name, "rename", f"改名为「{new_name}」")
 
-        rename_is_root = int(new_is_root) if new_is_root is not None else None
-        overrides: dict[str, object] = {"updated_at": now}
-        if rename_is_root is not None:
-            overrides["is_root"] = rename_is_root
+        # 同一个调用里改的其它字段必须一起落库，否则它们会被静默丢弃
+        overrides: dict[str, object] = {
+            "updated_at": now,
+            "type": etype,
+            "content": content,
+            "summary": summary,
+            "keywords": keywords_json,
+            "relations": relations_json,
+            "properties": props,
+            "is_root": int(new_is_root) if new_is_root is not None else row["is_root"],
+        }
 
         # 改名本体 + 按名字派生的索引，统一走 _rename_entity，
         # 保证与回滚改名走的是同一套逻辑（含历史快照跟着改名）
@@ -1356,46 +1392,6 @@ async def list_deprecated() -> list[dict]:
         for r in await cur.fetchall()
     ]
     return {"entities": entities, "facts": facts, "relation_index": relations_idx}
-
-
-# ── 数据迁移（旧 relations → entities.relations） ──────
-
-
-async def migrate_from_old_schema():
-    """将旧 relations 表数据合并到 entities.relations JSON 中。幂等，可重复运行。"""
-    db = await _connect()
-    cur = await db.execute(
-        "SELECT from_name, to_name, rel_type FROM relations WHERE deprecated_at IS NULL"
-    )
-    rows = await cur.fetchall()
-    migrated = 0
-    for row in rows:
-        from_name, to_name, rel_type = row["from_name"], row["to_name"], row["rel_type"]
-        # 读当前 relations JSON
-        cur2 = await db.execute(
-            "SELECT relations FROM entities WHERE name=? AND deprecated_at IS NULL",
-            (from_name,),
-        )
-        ent = await cur2.fetchone()
-        if not ent:
-            continue
-        rels = json.loads(ent["relations"] or "[]")
-        # 检查是否已存在（幂等）
-        if any(r["name"] == to_name and r.get("rel", "") == rel_type for r in rels):
-            continue
-        rels.append({"name": to_name, "rel": rel_type})
-        # 关系进指纹，改写后必须带上 updated_at，否则向量缓存的兜底校验看不见这次变化
-        await db.execute(
-            "UPDATE entities SET relations=?, updated_at=? WHERE name=?",
-            (json.dumps(rels, ensure_ascii=False), now_ts(), from_name),
-        )
-        migrated += 1
-    await db.commit()
-    # 全量重建索引
-    if migrated:
-        await rebuild_relation_index()
-        invalidate_vectors(None)
-    return f"迁移完成：处理 {migrated} 条旧关系"
 
 
 # ── 合并 ────────────────────────────────────────────────

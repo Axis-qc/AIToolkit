@@ -407,12 +407,11 @@ async def find_dangling_relations() -> dict:
     """)
     rows = await cur.fetchall()
 
-    cur = await db.execute("SELECT name, deprecated_at FROM entities")
-    entity_state = {r["name"]: r["deprecated_at"] for r in await cur.fetchall()}
     cur = await db.execute("SELECT id, name, deprecated_at FROM entities")
     id_rows = await cur.fetchall()
     id_state = {r["id"]: r["deprecated_at"] for r in id_rows}
     id_state_name = {r["id"]: r["name"] for r in id_rows}
+    entity_state = {r["name"]: r["deprecated_at"] for r in id_rows}
 
     items = []
     for r in rows:

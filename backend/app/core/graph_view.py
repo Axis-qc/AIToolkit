@@ -44,7 +44,10 @@ async def get_roots() -> dict:
 
 async def get_children(entity_type: str, entity_name: str) -> dict:
     """获取指定实体的直接子节点（基于 relation_index 出边）。
-    返回: { "nodes": [...], "edges": [...], "has_children": { "type|name": bool } }
+
+    entity_type 保留在签名里只是为了 REST 端点不必改调用方，函数体不再用它
+    （节点 id 已改为实体自增 id，不再需要类型参与拼接）。
+    返回: { "nodes": [...], "edges": [...], "has_children": { "<node id>": bool } }
     """
     db = await _connect()
     # 出边：entity_name → target

@@ -71,7 +71,6 @@ from .graph_crud import (
     refresh_relation_index,
     relation_name_map,
     rebuild_relation_index,
-    migrate_from_old_schema,
 )
 
 # 语义检索（纯向量）

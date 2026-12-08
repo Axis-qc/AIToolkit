@@ -242,7 +242,7 @@ async def save(
         content = node.get("content", "")
         summary = node.get("summary")
         rels = node.get("relations", None)
-        props = node.get("properties", {})
+        props = node.get("properties", None)
         keywords = _check_keywords(node.get("keywords"))
         node_is_root = node.get("is_root", is_root)
         effective_root = bool(node_is_root) if node_is_root is not None else False
@@ -538,6 +538,10 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
             merged.update(prop_patch)
             notes.append(f"合并属性 {len(prop_patch)} 个键")
         if prop_drops:
+            if not isinstance(prop_drops, (list, tuple)):
+                raise ValueError(
+                    "remove_property_keys 必须是键名数组；传字符串会按字符逐个删"
+                )
             gone = [k for k in prop_drops if k in merged]
             for key in gone:
                 merged.pop(key)
