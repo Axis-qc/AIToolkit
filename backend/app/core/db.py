@@ -84,6 +84,70 @@ def _ensure_dir():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
+async def _ensure_history_stale_check(db):
+    """保证 entity_history.stale_check 存在且是整数列，存量库就地升级。
+
+    分三种情况：列不存在就按 INTEGER 加上；已存在且类型正确则什么都不做；
+    早期版本按 TEXT 补过这一列，值被存成字符串 '0'/'1'，读出来 bool('0') 为 True
+    会让「不参与过时检查」这个开关在回滚后失效。SQLite 的列亲和性无法用 CAST
+    改掉，只能重建整表把值按整数重写。整段幂等，重复执行无副作用。
+    """
+    cols = await (await db.execute("PRAGMA table_info(entity_history)")).fetchall()
+    col = next((c for c in cols if c["name"] == "stale_check"), None)
+    if col is None:
+        await db.execute(
+            "ALTER TABLE entity_history ADD COLUMN stale_check INTEGER NOT NULL DEFAULT 1"
+        )
+        await db.commit()
+        return
+    if (col["type"] or "").upper().startswith("INT"):
+        return
+
+    # 重建表：新表沿用建表语句的定义，数据按整数搬过去
+    names = [c["name"] for c in cols]
+    select_parts = [
+        "CAST(stale_check AS INTEGER) AS stale_check" if n == "stale_check" else n
+        for n in names
+    ]
+    await db.execute("DROP TABLE IF EXISTS entity_history_new")
+    await db.execute("""
+        CREATE TABLE entity_history_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            changed_at TEXT NOT NULL,
+            change_kind TEXT DEFAULT '',
+            change_note TEXT DEFAULT '',
+            name_at_snapshot TEXT DEFAULT '',
+            type TEXT DEFAULT '',
+            content TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            keywords TEXT DEFAULT '[]',
+            relations TEXT DEFAULT '[]',
+            properties TEXT DEFAULT '{}',
+            importance INTEGER DEFAULT 1,
+            pinned INTEGER DEFAULT 0,
+            is_root INTEGER DEFAULT 0,
+            stale_check INTEGER NOT NULL DEFAULT 1,
+            stale_marked_at TEXT DEFAULT NULL,
+            verified_until TEXT DEFAULT NULL,
+            created_at TEXT DEFAULT NULL,
+            updated_at TEXT DEFAULT NULL
+        )
+    """)
+    await db.execute(
+        f"INSERT INTO entity_history_new ({', '.join(names)}) "
+        f"SELECT {', '.join(select_parts)} FROM entity_history"
+    )
+    await db.execute("DROP TABLE entity_history")
+    await db.execute("ALTER TABLE entity_history_new RENAME TO entity_history")
+    await db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_entity_history_name
+        ON entity_history(name, version DESC)
+    """)
+    await db.commit()
+
+
 async def _connect():
     global _db
     if _db is not None:
@@ -97,6 +161,89 @@ async def _connect():
         await _db.execute("PRAGMA synchronous=NORMAL")
         _db.row_factory = aiosqlite.Row
         return _db
+
+
+async def _ensure_entity_id(db):
+    """保证 entities 以自增 id 为主键、name 为唯一索引，存量库就地重建。
+
+    id 是关系的引用目标：entities.relations 与都按 id 指向，改名只改 name，
+    引用侧不受影响。此前 name 既是主键又是引用键，改名必须把所有引用一起
+    改写，漏掉任何一处就丢关系（2026-12-08 复现确认过真源被漏改）。
+    SQLite 改主键只能重建表，整段幂等，重复执行无副作用。
+    """
+    cols = await (await db.execute("PRAGMA table_info(entities)")).fetchall()
+    if any(c["name"] == "id" for c in cols):
+        return
+    names = [c["name"] for c in cols]
+    await db.execute("DROP TABLE IF EXISTS entities_new")
+    await db.execute("""
+        CREATE TABLE entities_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            type TEXT NOT NULL,
+            content TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            keywords TEXT DEFAULT '[]',
+            relations TEXT DEFAULT '[]',
+            properties TEXT DEFAULT '{}',
+            importance INTEGER NOT NULL DEFAULT 1,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            is_root INTEGER NOT NULL DEFAULT 0,
+            stale_check INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT DEFAULT NULL,
+            updated_at TEXT DEFAULT NULL,
+            deprecated_at TEXT DEFAULT NULL,
+            stale_marked_at TEXT DEFAULT NULL,
+            verified_until TEXT DEFAULT NULL,
+            embedding TEXT DEFAULT NULL
+        )
+    """)
+    await db.execute(
+        f"INSERT INTO entities_new ({', '.join(names)}) "
+        f"SELECT {', '.join(names)} FROM entities"
+    )
+    await db.execute("DROP TABLE entities")
+    await db.execute("ALTER TABLE entities_new RENAME TO entities")
+    await db.commit()
+
+
+async def _migrate_relation_ids(db):
+    """给 entities.relations 的每条引用回填目标 id，幂等。
+
+    引用以 id 为权威、name 作为可读快照保留（向量编码要用名字）。回填只补
+    缺 id 的条目，已有 id 的不动。目标名查不到（历史上就悬空的那些）保持原样，
+    留给体检报出来，不在这里猜。
+    """
+    cur = await db.execute("SELECT id, name FROM entities")
+    id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
+    if not id_by_name:
+        return
+
+    cur = await db.execute("SELECT id, relations FROM entities")
+    changed = 0
+    for row in await cur.fetchall():
+        raw = row["relations"] or "[]"
+        try:
+            rels = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(rels, list):
+            continue
+        dirty = False
+        for rel in rels:
+            if not isinstance(rel, dict) or rel.get("id"):
+                continue
+            target_id = id_by_name.get(rel.get("name"))
+            if target_id is not None:
+                rel["id"] = target_id
+                dirty = True
+        if dirty:
+            await db.execute(
+                "UPDATE entities SET relations=? WHERE id=?",
+                (json.dumps(rels, ensure_ascii=False), row["id"]),
+            )
+            changed += 1
+    await db.commit()
 
 
 async def init_db():
@@ -171,6 +318,7 @@ async def init_db():
             importance INTEGER DEFAULT 1,
             pinned INTEGER DEFAULT 0,
             is_root INTEGER DEFAULT 0,
+            stale_check INTEGER NOT NULL DEFAULT 1,
             stale_marked_at TEXT DEFAULT NULL,
             verified_until TEXT DEFAULT NULL,
             created_at TEXT DEFAULT NULL,
@@ -250,16 +398,24 @@ async def init_db():
     # 正文不再进编码，改为 summary 承担；keywords 只写正文里没有的说法。
     # 两列都可空，空时编码回退到旧口径（正文前 400 字），存量库不加这两列
     # 会让 SELECT 报 no such column。
-    for table, col, default in (
-        ("entities", "summary", "''"),
-        ("entities", "keywords", "'[]'"),
-        ("entity_history", "summary", "''"),
-        ("entity_history", "keywords", "'[]'"),
+    # stale_check 同理：graph_crud 的 _HISTORY_COLS 早在加列时就带上了它，
+    # 但建表与迁移这里都没跟上，导致存量库任何走快照的写入都报
+    # "table entity_history has no column named stale_check"（已实体全无法改写）。
+    # 元组第三项是整个列类型声明，不能统一写死 TEXT：stale_check 是整数列，
+    # 建成 TEXT 会把 0 存成字符串 '0'，读出来 bool('0') 为 True，开关失效。
+    for table, col, decl in (
+        ("entities", "summary", "TEXT DEFAULT ''"),
+        ("entities", "keywords", "TEXT DEFAULT '[]'"),
+        ("entity_history", "summary", "TEXT DEFAULT ''"),
+        ("entity_history", "keywords", "TEXT DEFAULT '[]'"),
     ):
         try:
-            await db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT {default}")
+            await db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         except Exception:
             pass
+    await _ensure_history_stale_check(db)
+    await _ensure_entity_id(db)
+    await _migrate_relation_ids(db)
     try:
         await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_entities_stale ON entities(stale_marked_at)

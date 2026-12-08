@@ -7,6 +7,14 @@ import json
 from .db import _connect
 
 
+async def _entity_id(db, name: str) -> int | None:
+    """按名字取实体 id，前端节点的唯一键。"""
+    row = await (await db.execute(
+        "SELECT id FROM entities WHERE name=?", (name,)
+    )).fetchone()
+    return row["id"] if row else None
+
+
 async def get_roots() -> dict:
     """获取根节点列表——图谱浏览的起始节点。
     只返回 is_root=1 的实体，由数据库标记决定。
@@ -14,7 +22,7 @@ async def get_roots() -> dict:
     """
     db = await _connect()
     cur = await db.execute(
-        "SELECT name, type, importance, pinned FROM entities "
+        "SELECT id, name, type, importance, pinned FROM entities "
         "WHERE deprecated_at IS NULL AND is_root=1 ORDER BY importance DESC"
     )
     rows = await cur.fetchall()
@@ -23,9 +31,8 @@ async def get_roots() -> dict:
 
     nodes = []
     for r in rows:
-        node_id = f"{r['type']}|{r['name']}"
         nodes.append({
-            "id": node_id,
+            "id": str(r["id"]),
             "name": r["name"],
             "type": r["type"],
             "importance": r["importance"],
@@ -43,7 +50,8 @@ async def get_children(entity_type: str, entity_name: str) -> dict:
     # 出边：entity_name → target
     cur = await db.execute("""
         SELECT ri.target_name, ri.rel_type,
-               e.type AS target_type, e.importance AS target_imp, e.pinned AS target_pinned
+               e.id AS target_id, e.type AS target_type,
+               e.importance AS target_imp, e.pinned AS target_pinned
         FROM relation_index ri
         JOIN entities e ON e.name = ri.target_name AND e.deprecated_at IS NULL
         WHERE ri.entity_name = ? AND ri.deprecated_at IS NULL
@@ -53,18 +61,18 @@ async def get_children(entity_type: str, entity_name: str) -> dict:
     nodes = []
     edges = []
     child_entity_ids = []
+    parent_id = await _entity_id(db, entity_name)
     for r in rows:
-        child_id = f"{r['target_type']}|{r['target_name']}"
         nodes.append({
-            "id": child_id,
+            "id": str(r["target_id"]),
             "name": r["target_name"],
             "type": r["target_type"],
             "importance": r["target_imp"],
             "pinned": bool(r["target_pinned"]),
         })
         edges.append({
-            "source": f"{entity_type}|{entity_name}",
-            "target": child_id,
+            "source": str(parent_id),
+            "target": str(r["target_id"]),
             "rel_type": r["rel_type"],
         })
         child_entity_ids.append(r["target_name"])
@@ -132,7 +140,7 @@ async def get_orphans() -> dict:
     """
     db = await _connect()
     cur = await db.execute("""
-        SELECT e.name, e.type, e.importance, e.pinned
+        SELECT e.name, e.id, e.type, e.importance, e.pinned
         FROM entities e
         WHERE e.deprecated_at IS NULL AND e.is_root=0
           AND NOT EXISTS (
@@ -145,7 +153,7 @@ async def get_orphans() -> dict:
     nodes = []
     for r in await cur.fetchall():
         nodes.append({
-            "id": f"{r['type']}|{r['name']}",
+            "id": str(r["id"]),
             "name": r["name"],
             "type": r["type"],
             "importance": r["importance"],
@@ -166,14 +174,14 @@ async def get_full_graph() -> dict:
     # 所有活跃实体
     # created_at/updated_at 一并返回：前端可用它标记过时，判断过时不必再逐条查详情
     cur = await db.execute(
-        "SELECT name, type, importance, pinned, is_root, created_at, updated_at, "
+        "SELECT id, name, type, importance, pinned, is_root, created_at, updated_at, "
         "stale_marked_at, verified_until FROM entities "
         "WHERE deprecated_at IS NULL ORDER BY importance DESC"
     )
     nodes = []
     for r in await cur.fetchall():
         nodes.append({
-            "id": f"{r['type']}|{r['name']}",
+            "id": str(r["id"]),
             "name": r["name"],
             "type": r["type"],
             "importance": r["importance"],
@@ -187,8 +195,7 @@ async def get_full_graph() -> dict:
 
     # 所有活跃关系
     cur = await db.execute("""
-        SELECT ri.entity_name, ri.target_name, ri.rel_type,
-               e1.type AS src_type, e2.type AS tgt_type
+        SELECT e1.id AS src_id, e2.id AS tgt_id, ri.rel_type
         FROM relation_index ri
         JOIN entities e1 ON e1.name = ri.entity_name AND e1.deprecated_at IS NULL
         JOIN entities e2 ON e2.name = ri.target_name AND e2.deprecated_at IS NULL
@@ -197,8 +204,8 @@ async def get_full_graph() -> dict:
     edges = []
     for r in await cur.fetchall():
         edges.append({
-            "source": f"{r['src_type']}|{r['entity_name']}",
-            "target": f"{r['tgt_type']}|{r['target_name']}",
+            "source": str(r["src_id"]),
+            "target": str(r["tgt_id"]),
             "rel_type": r["rel_type"],
         })
 

@@ -318,10 +318,11 @@ async def rollback_entity(name: str, version: int, dry_run: bool = True,
     # 提交前是挂起状态，若留着不管，会被下一次任意写入顺带提交成一条
     # 「根本没发生过的回滚」幽灵历史（实测确认过这条路径）。
     renamed = False
+    rel_touched: list[str] = []
     try:
         await _snapshot_entity(db, name, "rollback", f"回滚到第 {version} 版")
         if target_name != name:
-            await _rename_entity(db, name, target_name)
+            rel_touched = await _rename_entity(db, name, target_name)
             renamed = True
 
         await db.execute(
@@ -348,14 +349,106 @@ async def rollback_entity(name: str, version: int, dry_run: bool = True,
 
     # relations 或改名都会影响索引，统一重建，避免留下悬空边
     await refresh_relation_index(target_name)
-    # 回滚改了正文/摘要/关系，旧名与新名都要重取（改名时旧行已不存在）
-    invalidate_vectors([name, target_name])
+    # 回滚改了正文/摘要/关系，旧名与新名都要重取（改名时旧行已不存在）；
+    # 关系真源被改写的第三方实体一并标脏
+    invalidate_vectors([name, target_name, *rel_touched])
     result["restored_name"] = target_name
     result["renamed"] = renamed
     return result
 
 
 # ── 实体 CRUD ───────────────────────────────────────────
+
+
+async def _with_relation_ids(db, relations: list | None) -> list:
+    """把 relations 里按名字给的引用补上目标 id，返回可入库的列表。
+
+    对外接口仍按名字传关系；id 是引用目标，存进 JSON 后改名就不影响关系。
+    目标名还不存在的（先写关系后建实体）保持无 id，等 _migrate_relation_ids
+    在下次启动时补，或由调用方重写。
+    """
+    if not relations:
+        return []
+    cur = await db.execute("SELECT id, name FROM entities")
+    id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
+    out: list = []
+    for rel in relations:
+        if not isinstance(rel, dict):
+            out.append(rel)
+            continue
+        item = dict(rel)
+        if not item.get("id") and item.get("name"):
+            target_id = id_by_name.get(item["name"])
+            if target_id is not None:
+                item["id"] = target_id
+        out.append(item)
+    return out
+
+
+async def _backfill_relation_ids(db, entity_name: str):
+    """给单个实体的 relations 补目标 id。目标还没建的条目保持无 id。"""
+    row = await (await db.execute(
+        "SELECT relations FROM entities WHERE name=?", (entity_name,)
+    )).fetchone()
+    if not row:
+        return
+    try:
+        rels = json.loads(row["relations"] or "[]")
+    except (json.JSONDecodeError, TypeError):
+        return
+    if not isinstance(rels, list):
+        return
+    if not any(isinstance(r, dict) and not r.get("id") and r.get("name") for r in rels):
+        return
+    cur = await db.execute("SELECT id, name FROM entities")
+    id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
+    dirty = False
+    for rel in rels:
+        if not isinstance(rel, dict) or rel.get("id") or not rel.get("name"):
+            continue
+        target_id = id_by_name.get(rel["name"])
+        if target_id is not None:
+            rel["id"] = target_id
+            dirty = True
+    if dirty:
+        await db.execute(
+            "UPDATE entities SET relations=? WHERE name=?",
+            (json.dumps(rels, ensure_ascii=False), entity_name),
+        )
+        await db.commit()
+
+
+async def _backfill_referrers(db, entity_name: str):
+    """别的实体的 relations 里若有指向 entity_name 且缺 id 的条目，补上它的 id。"""
+    row = await (await db.execute(
+        "SELECT id FROM entities WHERE name=?", (entity_name,)
+    )).fetchone()
+    if not row:
+        return
+    target_id = row["id"]
+    cur = await db.execute(
+        "SELECT name, relations FROM entities WHERE deprecated_at IS NULL AND relations LIKE ?",
+        (f"%{entity_name}%",),
+    )
+    for rrow in await cur.fetchall():
+        try:
+            rels = json.loads(rrow["relations"] or "[]")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(rels, list):
+            continue
+        dirty = False
+        for rel in rels:
+            if (isinstance(rel, dict) and not rel.get("id")
+                    and rel.get("name") == entity_name):
+                rel["id"] = target_id
+                dirty = True
+        if dirty:
+            await db.execute(
+                "UPDATE entities SET relations=? WHERE name=?",
+                (json.dumps(rels, ensure_ascii=False), rrow["name"]),
+            )
+    await db.commit()
 
 
 async def upsert_entity(
@@ -376,7 +469,7 @@ async def upsert_entity(
     """
     db = await _connect()
     now = now_ts()
-    relations_json = json.dumps(relations or [], ensure_ascii=False)
+    relations_json = json.dumps(await _with_relation_ids(db, relations), ensure_ascii=False)
     props_json = json.dumps(props or {}, ensure_ascii=False)
 
     # 检查是否存在——决定 created_at
@@ -438,6 +531,11 @@ async def upsert_entity(
         )
     await db.commit()
 
+    # 关系指向的实体可能在同一批里稍后才建，写入时解析不到 id。
+    # 这里对本次写入的实体补一遍，避免要等下次启动的批量回填。
+    await _backfill_relation_ids(db, name)
+    # 反向补齐：别的实体若在它之前就写了指向它的关系，那些条目此刻才能拿到 id
+    await _backfill_referrers(db, name)
     # 自动维护关系索引
     await refresh_relation_index(name)
     # 向量缓存标脏：本条正文/摘要/关键词/关系可能都变了，只作废它自己
@@ -445,38 +543,59 @@ async def upsert_entity(
 
 
 async def _rename_entity(db, old_name: str, new_name: str, overrides: dict | None = None):
-    """把实体从 old_name 改名到 new_name，并同步所有按名字索引的关联数据。
+    """把实体改名，并同步按名字派生的索引与名字快照。
 
-    调用方负责占用检查与 commit。改名用 INSERT 新行 + DELETE 旧行，
-    因为 name 是主键不能 UPDATE。列清单从表的实际列动态取，
-    避免新增实体列时漏掉而静默清空（此前 embedding/stale 标注就被漏过）。
+    调用方负责占用检查与 commit。id 是主键且是关系的引用目标，改名只动 name，
+    id 不变，所以 entities.relations 与 relation_index 里按 id 存的边不受影响。
+
+    返回 relations 真源被改写的实体名清单，调用方据此给它们的向量标脏。
     """
     overrides = overrides or {}
-    cur_cols = await db.execute("PRAGMA table_info(entities)")
-    copied = [r[1] for r in await cur_cols.fetchall() if r[1] != "name"]
-    select_parts: list[str] = []
-    select_params: list = []
-    for col in copied:
-        if col in overrides:
-            select_parts.append("?")
-            select_params.append(overrides[col])
-        else:
-            select_parts.append(col)
-
+    sets: list[str] = ["name=?"]
+    params: list = [new_name]
+    for col, value in overrides.items():
+        sets.append(f"{col}=?")
+        params.append(value)
+    params.append(old_name)
     await db.execute(
-        f"INSERT INTO entities (name, {', '.join(copied)}) "
-        f"SELECT ?, {', '.join(select_parts)} FROM entities WHERE name=?",
-        (new_name, *select_params, old_name),
+        f"UPDATE entities SET {', '.join(sets)} WHERE name=?", params
     )
-    await db.execute("DELETE FROM entities WHERE name=?", (old_name,))
 
-    # relation_index：出边 + 入边
+    # relation_index 按名字派生，跟着改名
     await db.execute(
         "UPDATE relation_index SET entity_name=? WHERE entity_name=?", (new_name, old_name)
     )
     await db.execute(
         "UPDATE relation_index SET target_name=? WHERE target_name=?", (new_name, old_name)
     )
+
+    # relations 真源里的 name 快照跟着改名。引用目标是 id，不改也不会丢关系；
+    # 名字只是给向量编码和人工阅读用的快照，不同步会让它们过时。
+    rel_touched: list[str] = []
+    cur_rel = await db.execute(
+        "SELECT name, relations FROM entities WHERE deprecated_at IS NULL"
+    )
+    for rrow in await cur_rel.fetchall():
+        raw = rrow["relations"] or "[]"
+        if old_name not in raw:
+            continue
+        try:
+            rel_list = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(rel_list, list):
+            continue
+        hit = False
+        for rel in rel_list:
+            if isinstance(rel, dict) and rel.get("name") == old_name:
+                rel["name"] = new_name
+                hit = True
+        if hit:
+            await db.execute(
+                "UPDATE entities SET relations=?, updated_at=? WHERE name=?",
+                (json.dumps(rel_list, ensure_ascii=False), now_ts(), rrow["name"]),
+            )
+            rel_touched.append(rrow["name"])
 
     # facts.about_entities JSON 替换
     cur_facts = await db.execute(
@@ -504,6 +623,7 @@ async def _rename_entity(db, old_name: str, new_name: str, overrides: dict | Non
     await db.execute(
         "UPDATE entity_history SET name=? WHERE name=?", (new_name, old_name)
     )
+    return rel_touched
 
 
 async def update_entity(
@@ -518,8 +638,8 @@ async def update_entity(
     new_keywords: list | None = None,
 ) -> bool:
     """更新实体字段。传 None 的字段保留原值。支持重命名（new_name）。
-    重命名时自动更新 relation_index / facts.about_entities / conversation_mentions。
-    返回是否找到并更新。"""
+    重命名时自动更新 relation_index / entities.relations / facts.about_entities /
+    conversation_mentions。返回是否找到并更新。"""
     db = await _connect()
     cur = await db.execute("SELECT * FROM entities WHERE name=?", (name,))
     row = await cur.fetchone()
@@ -541,12 +661,12 @@ async def update_entity(
     )
     props = json.dumps(new_props) if new_props is not None else row["properties"]
     relations_json = (
-        json.dumps(new_relations, ensure_ascii=False)
+        json.dumps(await _with_relation_ids(db, new_relations), ensure_ascii=False)
         if new_relations is not None
         else row["relations"]
     )
 
-    # ── 重命名：更新主键 + 所有关联引用 ──
+    # ── 重命名：只改 name，id 不变，关系引用不受影响 ──
     if new_name is not None and new_name != name:
         # 目标名称已被占用则报错
         check = await (await db.execute(
@@ -558,11 +678,6 @@ async def update_entity(
         # 改名前的旧状态存一版，改错了能回滚回来
         await _snapshot_entity(db, name, "rename", f"改名为「{new_name}」")
 
-        # 1. 主表改名（INSERT 新行 + DELETE 旧行，因为 PRIMARY KEY 不可 UPDATE）
-        # 注意：这里是显式列清单，新增实体列必须同步加进来。此前的清单漏了
-        # stale_marked_at / verified_until / embedding，会导致改名时这些列被
-        # 静默清空（实测确认：改名后带向量的实体 671→670）。改为按表的实际
-        # 列动态复制，只覆盖确实要改的列，以后新增列不会再漏。
         rename_is_root = int(new_is_root) if new_is_root is not None else None
         overrides: dict[str, object] = {"updated_at": now}
         if rename_is_root is not None:
@@ -570,13 +685,14 @@ async def update_entity(
 
         # 改名本体 + 所有按名字索引的关联数据，统一走 _rename_entity，
         # 保证与回滚改名走的是同一套逻辑（含历史快照跟着改名）
-        await _rename_entity(db, name, new_name, overrides)
+        rel_touched = await _rename_entity(db, name, new_name, overrides)
         await db.commit()
 
         # 改名后索引重建用新名称
         await refresh_relation_index(new_name)
-        # 旧名要作废（缓存里那一行的 name 已经不成立），新名要重取
-        invalidate_vectors([name, new_name])
+        # 旧名要作废（缓存里那一行的 name 已经不成立），新名要重取；
+        # 关系真源被改写的第三方实体，其 relations 进了编码指纹，一并标脏
+        invalidate_vectors([name, new_name, *rel_touched])
         return True
 
     # ── 普通更新（不改名）──
@@ -956,19 +1072,28 @@ async def refresh_relation_index(entity_name: str):
     if row["is_root"]:
         await db.commit()
         return
-    # 4. 插入新索引
+    # 4. 插入新索引。引用以 id 为准，索引按名字存给查询侧直接用；
+    # 有 id 就按 id 解析现名（改名后索引自动指向新名），没 id 才退回 name 快照。
     relations_list = json.loads(row["relations"] or "[]")
+    id_to_name: dict = {}
+    if any(isinstance(r, dict) and r.get("id") for r in relations_list):
+        cur = await db.execute("SELECT id, name FROM entities WHERE deprecated_at IS NULL")
+        id_to_name = {r["id"]: r["name"] for r in await cur.fetchall()}
     for rel in relations_list:
         # 名字为空的关系写进去就是一条指向 '' 的悬空边，查询侧 JOIN 不到、
         # 前端也渲染不出来，只会污染体检的悬空清单。这里统一挡掉，
         # 让所有写入路径（含回滚）都不必各自防一遍。
-        if not isinstance(rel, dict) or not rel.get("name"):
+        if not isinstance(rel, dict):
+            continue
+        target = id_to_name.get(rel.get("id")) if rel.get("id") else None
+        target = target or rel.get("name")
+        if not target:
             continue
         await db.execute(
             "INSERT OR IGNORE INTO relation_index "
             "(entity_name, target_name, rel_type, deprecated_at) "
             "VALUES (?, ?, ?, NULL)",
-            (entity_name, rel["name"], rel.get("rel", "")),
+            (entity_name, target, rel.get("rel", "")),
         )
     await db.commit()
 

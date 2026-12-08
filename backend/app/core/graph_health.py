@@ -384,9 +384,10 @@ def _KNOWN_TYPE_ALIASES(counts: dict[str, int]) -> list[dict]:
 
 
 async def find_dangling_relations() -> dict:
-    """悬空关系：指向不存在（或已软删）实体的关系索引。
+    """悬空关系：指向不存在（或已软删）实体的关系索引，以及 relations 真源里的同类条目。
 
-    这些边被 get_full_graph 的 JOIN 静默丢弃，导致 REST 与库里条数不一致。
+    索引侧这些边会被 get_full_graph 的 JOIN 静默丢弃，导致 REST 与库里条数不一致。
+    真源侧的条目在索引重建后必然复发，只查索引查不出问题的根。
     """
     db = await _connect()
     cur = await db.execute("""
@@ -408,6 +409,8 @@ async def find_dangling_relations() -> dict:
 
     cur = await db.execute("SELECT name, deprecated_at FROM entities")
     entity_state = {r["name"]: r["deprecated_at"] for r in await cur.fetchall()}
+    cur = await db.execute("SELECT id, deprecated_at FROM entities")
+    id_state = {r["id"]: r["deprecated_at"] for r in await cur.fetchall()}
 
     items = []
     for r in rows:
@@ -430,6 +433,54 @@ async def find_dangling_relations() -> dict:
             "evidence": f"{r['entity_name']} → {r['target_name']}（{r['rel_type']}）：{reason}",
         })
 
+    # 真源侧：entities.relations 里指向不存在或已软删实体的条目
+    stale_source: list[dict] = []
+    cur = await db.execute(
+        "SELECT name, relations FROM entities WHERE deprecated_at IS NULL"
+    )
+    for r in await cur.fetchall():
+        try:
+            rel_list = json.loads(r["relations"] or "[]")
+        except (json.JSONDecodeError, TypeError):
+            stale_source.append({
+                "from": r["name"], "to": None, "rel_type": None,
+                "reason": "relations 不是合法 JSON，无法判断指向",
+                "evidence": f"{r['name']}：relations 解析失败",
+            })
+            continue
+        if not isinstance(rel_list, list):
+            continue
+        for rel in rel_list:
+            if not isinstance(rel, dict):
+                continue
+            target_id = rel.get("id")
+            target_name = rel.get("name")
+            # 引用以 id 为准：有 id 就按 id 判（改名不影响），没 id 才退回名字
+            if target_id:
+                if target_id in id_state:
+                    if id_state[target_id] is None:
+                        continue
+                    reason = "目标实体已软删除，真源未同步"
+                else:
+                    reason = "引用的 id 在实体表中不存在"
+            else:
+                if not target_name:
+                    continue
+                if target_name in entity_state and entity_state[target_name] is None:
+                    continue
+                reason = (
+                    "目标实体已软删除，真源未同步改指"
+                    if target_name in entity_state
+                    else "目标实体在实体表中完全不存在，真源未同步改指"
+                )
+            stale_source.append({
+                "from": r["name"],
+                "to": target_name,
+                "rel_type": rel.get("rel", ""),
+                "reason": reason,
+                "evidence": f"{r['name']} → {target_name}（{rel.get('rel', '')}）：{reason}",
+            })
+
     cur = await db.execute(
         "SELECT COUNT(*) AS c FROM relation_index WHERE deprecated_at IS NULL"
     )
@@ -440,9 +491,12 @@ async def find_dangling_relations() -> dict:
         "visible_in_rest": total_active - len(items),
         "dangling": items,
         "dangling_count": len(items),
+        "stale_source": stale_source,
+        "stale_source_count": len(stale_source),
         "involved_names": sorted({x["missing_side"] for x in items}),
         "involved_name_count": len({x["missing_side"] for x in items}),
-        "note": "悬空边不会出现在 /api/graph，需决定是补建实体还是清掉索引。",
+        "note": "悬空边不会出现在 /api/graph，需决定是补建实体还是清掉索引；"
+                "stale_source 是索引重建后必然复发的条目，应先修真源。",
     }
 
 
