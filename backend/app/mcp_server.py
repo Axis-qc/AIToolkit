@@ -189,6 +189,15 @@ class GraphNode(BaseModel):
     )
     relations: list[dict] = Field(default_factory=list, description="关系声明，如 [{name:目标实体,rel:了解}]")
     properties: dict = Field(default_factory=dict, description="附加属性")
+    importance: int | None = Field(
+        default=None,
+        ge=1,
+        le=10,
+        description=(
+            "该实体的重要度（1-10）。按节点单独指定，优先于 save_to_graph 顶层的 importance。"
+            "给了就用这个值、不再按调用次数自增；不给则沿用旧行为，每次写入 +1。"
+        ),
+    )
     is_root: bool | None = Field(default=None, description="是否设为根节点")
     stale_check: bool | None = Field(
         default=None,
@@ -291,7 +300,7 @@ async def backfill_embeddings() -> dict:
 async def save_to_graph(
     nodes: list[GraphNode] = Field(default_factory=list, description="要新增或更新的实体（可含 content/relations）"),
     facts: list[GraphFact] | None = Field(default=None, description="要记住的事实"),
-    importance: int | None = Field(default=None, ge=1, le=10, description="重要性（1-10）"),
+    importance: int | None = Field(default=None, ge=1, le=10, description="统一重要度（1-10）；节点自带 importance 时以节点为准"),
     pinned: bool | None = Field(default=None, description="是否固定"),
     is_root: bool | None = Field(default=None, description="是否设为根节点"),
 ) -> str:
@@ -381,7 +390,14 @@ async def update_memory(
         default_factory=dict,
         description=(
             "更新字段字典（按 target_type 不同含义不同）。"
-            "target_type=entity 时可用 content/summary/keywords/type/relations/properties/name；"
+            "target_type=entity 时可用 content/summary/keywords/type/relations/properties/name，"
+            "另有支持部分修改的字段。"
+            "（1）properties 按给定键合并，其余键保留；删键用 remove_property_keys；"
+            "整体覆盖用 replace_properties，与 properties 不可同用。"
+            "（2）relations 仍是全量替换；只想加或删几条时用 add_relations / remove_relations，"
+            "与 relations 不可同用。"
+            "（3）content 整体覆盖；只改其中一段用 content_replace={old, new}，"
+            "精确子串必须唯一命中，未命中或命中多处都报错且不改动。"
             "summary 与 keywords 是向量检索口径，改了会触发该实体向量重算。"
         ),
     ),

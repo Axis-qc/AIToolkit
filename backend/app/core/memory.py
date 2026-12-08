@@ -246,6 +246,12 @@ async def save(
         keywords = _check_keywords(node.get("keywords"))
         node_is_root = node.get("is_root", is_root)
         effective_root = bool(node_is_root) if node_is_root is not None else False
+        # 节点级 importance 优先于顶层统一值：一次 save 里给不同实体定不同重要度是
+        # 常规需求，而顶层参数只能一刀切。给了值就不再走 +1 自增——
+        # 显式指定的重要度不该被同一次调用悄悄改掉。
+        node_importance = node.get("importance")
+        if node_importance is None:
+            node_importance = importance
         await graph.upsert_entity(
             name, ntype, content=content, relations=rels, props=props,
             is_root=effective_root, summary=summary, keywords=keywords,
@@ -253,9 +259,10 @@ async def save(
         )
         if effective_root:
             await graph.set_root(name, True)
-        await graph.bump_importance(name)
-        if importance is not None:
-            await graph.set_importance(name, importance)
+        if node_importance is not None:
+            await graph.set_importance(name, node_importance)
+        else:
+            await graph.bump_importance(name)
         if pinned is not None:
             await graph.set_pinned(name, pinned)
 
@@ -384,6 +391,195 @@ async def list_deprecated() -> str:
     return "\n".join(lines)
 
 
+def _apply_content_replace(current: str, spec) -> str:
+    """正文精确子串替换。未命中或命中多处都报错，由调用方把范围缩到唯一命中。"""
+    if not isinstance(spec, dict):
+        raise ValueError("content_replace 必须是 {old, new} 对象")
+    old = spec.get("old")
+    new = spec.get("new")
+    if not isinstance(old, str) or not old:
+        raise ValueError("content_replace.old 必须是非空字符串")
+    if not isinstance(new, str):
+        raise ValueError("content_replace.new 必须是字符串，要删掉这段就给空串")
+    hits = current.count(old)
+    if hits == 0:
+        raise ValueError("content_replace 未命中：正文里找不到这段文字，正文未改动")
+    if hits > 1:
+        raise ValueError(
+            f"content_replace 命中 {hits} 处，无法确定改哪一处；"
+            f"把 old 扩大到唯一命中再重试，正文未改动"
+        )
+    return current.replace(old, new, 1)
+
+
+def _rel_target_name(rel: dict, id_to_name: dict | None) -> str:
+    """取一条关系的目标名。存的是 id 时现查，查不到退回自带 name。"""
+    if id_to_name and rel.get("id"):
+        name = id_to_name.get(rel["id"])
+        if name:
+            return name
+    return rel.get("name") or ""
+
+
+def _add_relations(current: list, adds, id_to_name: dict | None = None) -> list:
+    """追加关系。已存在完全相同的 (name, rel) 对则跳过，不动其它条目。"""
+    if not isinstance(adds, (list, tuple)):
+        raise ValueError("add_relations 必须是数组")
+    merged = list(current)
+    seen = {
+        (_rel_target_name(r, id_to_name), r.get("rel"))
+        for r in merged if isinstance(r, dict)
+    }
+    for item in adds:
+        if not isinstance(item, dict):
+            raise ValueError("add_relations 的每一项必须是 {name, rel} 对象")
+        if not (item.get("name") or "").strip():
+            raise ValueError("add_relations 里有一项没有 name")
+        key = (item.get("name"), item.get("rel"))
+        if key in seen:
+            continue
+        merged.append(item)
+        seen.add(key)
+    return merged
+
+
+def _remove_relations(current: list, targets, id_to_name: dict | None = None) -> tuple[list, list]:
+    """按目标实体名删除关系，返回 (剩下, 实际删掉的目标名)。
+
+    同一目标若挂了多种关系类型，按名删会一起删掉，这是「删单条关系」的语义边界：
+    relation 的粒度是 (源, 目标, 类型) 三元组，只想删掉其中一种就用 relations 全量替换。
+    """
+    if isinstance(targets, (str, dict)):
+        targets = [targets]
+    if not isinstance(targets, (list, tuple)):
+        raise ValueError("remove_relations 必须是数组或单个名称")
+    wanted = set()
+    for item in targets:
+        name = item.get("name") if isinstance(item, dict) else item
+        name = (name or "").strip()
+        if name:
+            wanted.add(name)
+    if not wanted:
+        raise ValueError("remove_relations 里没有有效的目标名")
+    kept, removed = [], []
+    for rel in current:
+        name = _rel_target_name(rel, id_to_name) if isinstance(rel, dict) else None
+        if name in wanted:
+            removed.append(name)
+            continue
+        kept.append(rel)
+    return kept, removed
+
+
+async def _update_entity_fields(target: str, updates: dict) -> str:
+    """target_type='entity' 的实现：传什么改什么，没传的一律保留。
+
+    properties / relations / content 三处支持部分修改，不必先把全量读出来抄一遍
+    （抄漏一个键就静默丢数据）：
+    - properties 默认按键合并，要整体覆盖用 replace_properties，删键用 remove_property_keys
+    - relations 保持全量替换语义，追加与删除分别走 add_relations / remove_relations
+    - content 整体替换，只改其中一段走 content_replace（精确子串，必须唯一命中）
+    """
+    full_content = updates.get("content")
+    content_replace = updates.get("content_replace")
+    prop_patch = updates.get("properties")
+    replace_props = updates.get("replace_properties")
+    prop_drops = updates.get("remove_property_keys")
+    full_rels = updates.get("relations")
+    add_rels = updates.get("add_relations")
+    drop_rels = updates.get("remove_relations")
+
+    if content_replace is not None and full_content is not None:
+        raise ValueError("content 与 content_replace 不能同时给：前者整体覆盖，后者只改一处")
+    if replace_props is not None and (prop_patch is not None or prop_drops is not None):
+        raise ValueError(
+            "replace_properties 是整体覆盖，不能与 properties / remove_property_keys 同时给"
+        )
+    if full_rels is not None and (add_rels is not None or drop_rels is not None):
+        raise ValueError(
+            "relations 是全量替换，不能与 add_relations / remove_relations 同时给"
+        )
+
+    needs_current = (
+        content_replace is not None
+        or add_rels is not None
+        or drop_rels is not None
+        or prop_patch is not None
+        or prop_drops is not None
+    )
+    current = None
+    if needs_current:
+        current = await graph.get_entity_detail(target)
+        if not current:
+            return f"未找到实体「{target}」"
+
+    notes: list[str] = []
+    new_content = full_content
+    new_props = replace_props
+    new_relations = full_rels
+
+    if replace_props is not None:
+        if not isinstance(replace_props, dict):
+            raise ValueError("replace_properties 必须是对象")
+        notes.append("属性整体覆盖")
+
+    if content_replace is not None:
+        new_content = _apply_content_replace(current.get("content") or "", content_replace)
+        notes.append("正文局部替换")
+
+    if prop_patch is not None or prop_drops is not None:
+        base = current.get("properties") or {}
+        if not isinstance(base, dict):
+            raise ValueError("该实体现有 properties 不是对象，无法按键合并，改用 replace_properties")
+        merged = dict(base)
+        if prop_patch is not None:
+            if not isinstance(prop_patch, dict):
+                raise ValueError("properties 必须是对象")
+            merged.update(prop_patch)
+            notes.append(f"合并属性 {len(prop_patch)} 个键")
+        if prop_drops:
+            gone = [k for k in prop_drops if k in merged]
+            for key in gone:
+                merged.pop(key)
+            notes.append(
+                f"删除属性键 {len(gone)} 个" if gone else "要删的属性键都不存在，未改动"
+            )
+        new_props = merged
+
+    if add_rels is not None or drop_rels is not None:
+        base = current.get("relations") or []
+        # relations 里存的是 id，增删按名字操作，比对前要把两边统一成名字
+        id_to_name = await graph.relation_name_map()
+        merged_rels = list(base)
+        if add_rels:
+            before = len(merged_rels)
+            merged_rels = _add_relations(merged_rels, add_rels, id_to_name)
+            added = len(merged_rels) - before
+            notes.append(f"追加关系 {added} 条" if added else "要追加的关系都已存在")
+        if drop_rels:
+            merged_rels, removed = _remove_relations(merged_rels, drop_rels, id_to_name)
+            notes.append(f"删除关系 {len(removed)} 条" if removed else "要删的关系不存在，未改动")
+        new_relations = merged_rels
+
+    keywords = _check_keywords(updates.get("keywords"))
+    ok = await graph.update_entity(
+        target,
+        new_name=updates.get("name"),
+        new_type=updates.get("type"),
+        new_props=new_props,
+        new_content=new_content,
+        new_relations=new_relations,
+        new_summary=updates.get("summary"),
+        new_keywords=keywords,
+    )
+    if not ok:
+        return f"未找到实体「{target}」"
+    display_name = updates.get("name") or target
+    if notes:
+        return f"已更新实体「{display_name}」：" + "、".join(notes)
+    return f"已更新实体「{display_name}」"
+
+
 async def update(target_type: str, target: str, updates: dict) -> str:
     """更新图谱中的记忆。支持更新事实内容和实体属性。"""
     if target_type == "fact":
@@ -402,25 +598,10 @@ async def update(target_type: str, target: str, updates: dict) -> str:
         return f"未找到事实 #{fact_id}"
 
     elif target_type == "entity":
-        new_name = updates.get("name")
-        keywords = _check_keywords(updates.get("keywords"))
         try:
-            ok = await graph.update_entity(
-                target,
-                new_name=new_name,
-                new_type=updates.get("type"),
-                new_props=updates.get("properties"),
-                new_content=updates.get("content"),
-                new_relations=updates.get("relations"),
-                new_summary=updates.get("summary"),
-                new_keywords=keywords,
-            )
+            return await _update_entity_fields(target, updates)
         except ValueError as e:
             return f"错误：{e}"
-        if ok:
-            display_name = new_name or target
-            return f"已更新实体「{display_name}」"
-        return f"未找到实体「{target}」"
 
     elif target_type == "entity_importance":
         imp = updates.get("importance")
@@ -479,13 +660,13 @@ async def merge(source: str, target: str, preview: bool = False) -> str:
             plan = await graph.preview_merge(source, target)
             if not plan.get("ok"):
                 return plan.get("error", "无法预览合并")
-            return _format_merge_preview(plan)
+            return _format_merge_preview(plan, await graph.relation_name_map())
         return await graph.merge_entities(source, target)
     except Exception as e:
         return f"(无法合并实体: {e})"
 
 
-def _format_merge_preview(plan: dict) -> str:
+def _format_merge_preview(plan: dict, id_to_name: dict | None = None) -> str:
     """把合并计划排版成可直接阅读的干跑报告。"""
     lines = [
         f"合并干跑：「{plan['source']['name']}」→「{plan['target']['name']}」（未写入任何数据）",
@@ -502,8 +683,10 @@ def _format_merge_preview(plan: dict) -> str:
         f"关系：将迁走 {plan['relations_to_move_count']} 条，"
         f"目标已有 {plan['relations_already_present_count']} 条重复（跳过）"
     )
+    id_to_name = id_to_name or {}
     for r in plan["relations_to_move"][:20]:
-        lines.append(f"  + {plan['source']['name']} → {r.get('name')}（{r.get('rel', '')}）")
+        target = _rel_target_name(r, id_to_name) or r.get("id")
+        lines.append(f"  + {plan['source']['name']} → {target}（{r.get('rel', '')}）")
     lines.append(f"入边：{plan['inbound_relations_count']} 条指向源实体的关系将改指目标")
     for r in plan["inbound_relations"][:10]:
         lines.append(f"  ~ {r['from']} → {plan['source']['name']}（{r['rel_type']}）")
@@ -564,9 +747,12 @@ async def get_history_version(name: str, version: int) -> str:
         f"stale_marked_at: {snap['stale_marked_at']}　verified_until: {snap['verified_until']}",
         f"relations（{len(rels)} 条）:",
     ]
+    id_to_name = await graph.relation_name_map()
     for r in rels:
         if isinstance(r, dict):
-            lines.append(f"  - {r.get('name')}（{r.get('rel', '')}）")
+            target = id_to_name.get(r.get("id")) if r.get("id") else None
+            target = target or r.get("name") or r.get("id")
+            lines.append(f"  - {target}（{r.get('rel', '')}）")
         else:
             lines.append(f"  - {r}")
     props = snap["properties"]

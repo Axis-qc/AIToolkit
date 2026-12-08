@@ -57,6 +57,7 @@ from .graph_crud import (
     set_pinned,
     set_root,
     set_importance,
+    set_stale_check,
     soft_delete_entity,
     soft_delete_fact,
     restore_entity,

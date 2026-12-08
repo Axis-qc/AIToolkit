@@ -10,6 +10,7 @@ class GraphNode(BaseModel):
     content: str
     relations: list[dict] = Field(default_factory=list)
     properties: dict[str, Any] = Field(default_factory=dict)
+    importance: int | None = Field(default=None, description="该节点的重要度（1-10），优先于顶层统一值")
     is_root: bool | None = Field(default=None, description="是否设为根节点")
     stale_check: bool | None = Field(default=None, description="是否参与过时检查，默认 true")
 
