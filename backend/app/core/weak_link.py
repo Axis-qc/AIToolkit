@@ -290,12 +290,13 @@ async def build_report(
     # 自愈：指纹过期的实体就地重算，否则会在本次计算里静默缺席
     heal = await refresh_embeddings()
     rows = await _load_all_entities()
+    id_to_name = {row["id"]: row["name"] for row in rows}
 
     names, types, contents, importance, vectors = [], [], [], [], []
     skipped: list[str] = []
     for row in rows:
         vector, stored_fp = _parse_embedding_cell(row["embedding"])
-        if vector is None or stored_fp != _fingerprint_of(row):
+        if vector is None or stored_fp != _fingerprint_of(row, id_to_name):
             skipped.append(row["name"])
             continue
         names.append(row["name"])

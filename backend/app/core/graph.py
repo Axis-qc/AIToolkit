@@ -68,6 +68,7 @@ from .graph_crud import (
     get_entity_detail,
     get_pinned_entities,
     refresh_relation_index,
+    relation_name_map,
     rebuild_relation_index,
     migrate_from_old_schema,
 )

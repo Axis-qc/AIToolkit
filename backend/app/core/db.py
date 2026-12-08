@@ -208,17 +208,12 @@ async def _ensure_entity_id(db):
 
 
 async def _migrate_relation_ids(db):
-    """给 entities.relations 的每条引用回填目标 id，幂等。
+    """把 relations 里的 name 快照收敛成纯 id 引用，幂等。
 
-    引用以 id 为权威、name 作为可读快照保留（向量编码要用名字）。回填只补
-    缺 id 的条目，已有 id 的不动。目标名查不到（历史上就悬空的那些）保持原样，
-    留给体检报出来，不在这里猜。
+    早期实现把目标名也存进 JSON，改名时要全表扫描同步；改成编码时按 id 现查之后，
+    名字不再需要入库。这里把存量条目里的 name 去掉（指向不存在实体的条目没有
+    id 可留，整条保留原样交给体检报出来）。
     """
-    cur = await db.execute("SELECT id, name FROM entities")
-    id_by_name = {r["name"]: r["id"] for r in await cur.fetchall()}
-    if not id_by_name:
-        return
-
     cur = await db.execute("SELECT id, relations FROM entities")
     changed = 0
     for row in await cur.fetchall():
@@ -231,11 +226,8 @@ async def _migrate_relation_ids(db):
             continue
         dirty = False
         for rel in rels:
-            if not isinstance(rel, dict) or rel.get("id"):
-                continue
-            target_id = id_by_name.get(rel.get("name"))
-            if target_id is not None:
-                rel["id"] = target_id
+            if isinstance(rel, dict) and rel.get("id") and rel.get("name"):
+                rel.pop("name", None)
                 dirty = True
         if dirty:
             await db.execute(

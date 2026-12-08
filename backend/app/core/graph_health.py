@@ -409,8 +409,10 @@ async def find_dangling_relations() -> dict:
 
     cur = await db.execute("SELECT name, deprecated_at FROM entities")
     entity_state = {r["name"]: r["deprecated_at"] for r in await cur.fetchall()}
-    cur = await db.execute("SELECT id, deprecated_at FROM entities")
-    id_state = {r["id"]: r["deprecated_at"] for r in await cur.fetchall()}
+    cur = await db.execute("SELECT id, name, deprecated_at FROM entities")
+    id_rows = await cur.fetchall()
+    id_state = {r["id"]: r["deprecated_at"] for r in id_rows}
+    id_state_name = {r["id"]: r["name"] for r in id_rows}
 
     items = []
     for r in rows:
@@ -463,6 +465,8 @@ async def find_dangling_relations() -> dict:
                     reason = "目标实体已软删除，真源未同步"
                 else:
                     reason = "引用的 id 在实体表中不存在"
+                # 存的是 id，显示名按 id 现查
+                target_name = id_state_name.get(target_id) or target_id
             else:
                 if not target_name:
                     continue

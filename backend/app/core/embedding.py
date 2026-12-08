@@ -164,14 +164,17 @@ def build_entity_text(
     relations: list | None = None,
     summary: str = "",
     keywords: list | None = None,
+    id_to_name: dict | None = None,
 ) -> str:
     """把一条实体拼成用于编码的文本。
 
     name 重复 NAME_REPEAT 次以加权；type 作为弱信号附一次；
     summary 是编码主料（人工可控的结论段），为空时回退到正文前 CONTENT_MAX_CHARS 字，
     让回填完成前的存量实体行为不变；keywords 是正文里没有的别名与口语说法；
-    relations 只取关系名，且不展开（悬空关系较多，其中 61 条指向不存在的实体名，
-    展开会把噪声编进向量）。
+    relations 只取关系名，且不展开（悬空关系较多，展开会把噪声编进向量）。
+
+    relations 的引用目标是 id，名字按 id_to_name 现查。查不到时退回条目自带的
+    name 字段（兼容按名字传关系的调用方与历史快照）。
 
     为什么正文不再参与编码：实测正文按 400 字截断会丢掉全部正文的 58.4%，
     切点多数落在句中；而那部分被丢掉的文本对检索毫无贡献，只是把 name 的高权重
@@ -208,7 +211,11 @@ def build_entity_text(
         rel_names: list[str] = []
         for rel in relations:
             if isinstance(rel, dict):
-                target = rel.get("name")
+                target = None
+                if id_to_name and rel.get("id"):
+                    target = id_to_name.get(rel["id"])
+                if not target:
+                    target = rel.get("name")
                 rel_type = rel.get("rel")
                 if target:
                     rel_names.append(f"{target}({rel_type})" if rel_type else str(target))
@@ -227,6 +234,7 @@ def content_fingerprint(
     relations: list | None = None,
     summary: str = "",
     keywords: list | None = None,
+    id_to_name: dict | None = None,
 ) -> str:
     """实体文本指纹：变了才需要重算向量。
 
@@ -237,7 +245,9 @@ def content_fingerprint(
     summary 与 keywords 进指纹是必须的：它们是编码主料，改了摘要却不重算向量，
     检索会继续按旧摘要排序，等于白改。
     """
-    raw = build_entity_text(name, etype, content, relations, summary, keywords)
+    raw = build_entity_text(
+        name, etype, content, relations, summary, keywords, id_to_name
+    )
     return fingerprint_of_text(raw)
 
 

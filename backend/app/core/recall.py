@@ -32,7 +32,7 @@ _NAME_QUERY_CHUNK = 500
 _refresh_lock = asyncio.Lock()
 
 
-def _fingerprint_of(row) -> str:
+def _fingerprint_of(row, id_to_name: dict | None = None) -> str:
     """算某一行的当前内容指纹。"""
     try:
         relations = json.loads(row["relations"] or "[]")
@@ -44,11 +44,16 @@ def _fingerprint_of(row) -> str:
         keywords = []
     return emb.content_fingerprint(
         row["name"], row["type"], row["content"] or "", relations,
-        row["summary"] or "", keywords,
+        row["summary"] or "", keywords, id_to_name,
     )
 
 
-def _row_text_and_fp(row) -> tuple[str, str]:
+def _id_name_map(rows) -> dict:
+    """从一批实体行建 id→name 映射，供编码时把 relations 的 id 解析成名字。"""
+    return {row["id"]: row["name"] for row in rows}
+
+
+def _row_text_and_fp(row, id_to_name: dict | None = None) -> tuple[str, str]:
     """一次拼出编码文本与它的指纹。
 
     指纹就是文本的 SHA1，所以拼两遍纯属浪费——回填 3457 条要白拼 3457 次。
@@ -63,7 +68,7 @@ def _row_text_and_fp(row) -> tuple[str, str]:
         keywords = []
     text = emb.build_entity_text(
         row["name"], row["type"], row["content"] or "", relations,
-        row["summary"] or "", keywords,
+        row["summary"] or "", keywords, id_to_name,
     )
     return text, emb.fingerprint_of_text(text)
 
@@ -112,7 +117,7 @@ async def _load_all_entities():
     """取出所有活跃实体的向量相关字段。"""
     db = await _connect()
     cur = await db.execute(
-        "SELECT name, type, content, summary, keywords, relations, importance, pinned, "
+        "SELECT id, name, type, content, summary, keywords, relations, importance, pinned, "
         "updated_at, embedding FROM entities WHERE deprecated_at IS NULL"
     )
     return await cur.fetchall()
@@ -128,7 +133,7 @@ async def _load_entities_by_names(names: list[str]):
         chunk = names[start:start + _NAME_QUERY_CHUNK]
         placeholders = ",".join("?" for _ in chunk)
         cur = await db.execute(
-            "SELECT name, type, content, summary, keywords, relations, importance, pinned, "
+            "SELECT id, name, type, content, summary, keywords, relations, importance, pinned, "
             f"updated_at, embedding FROM entities WHERE deprecated_at IS NULL "
             f"AND name IN ({placeholders})",
             tuple(chunk),
@@ -197,10 +202,14 @@ async def _heal_rows(rows) -> dict:
     stamps: dict[str, str] = {}
     pending: list[tuple[str, str, str]] = []
 
+    # relations 的引用是 id，编码前要换成名字。用活跃实体的 id→name 建映射，
+    # 指向已删实体的 id 解析不到，那类条目本就不该进编码。
+    id_to_name = _id_name_map(await _load_all_entities())
+
     for row in rows:
         name = row["name"]
         stamps[name] = row["updated_at"] or ""
-        text, fingerprint = _row_text_and_fp(row)
+        text, fingerprint = _row_text_and_fp(row, id_to_name)
         vector, stored_fp = _parse_embedding_cell(row["embedding"])
         if vector is not None and stored_fp == fingerprint:
             vectors[name] = vector
