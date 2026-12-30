@@ -1,23 +1,26 @@
 # AIToolkit
 
-AI 知识图谱工具集 —— 本地运行的监控与知识管理平台。
-
-将知识图谱记忆系统通过 MCP（Model Context Protocol）暴露给 AI 客户端，同时提供手机负载监控、主题系统与 Vue3 可视化控制台。所有数据仅在本机处理，不依赖任何外部服务。
+本地运行的 AI 知识图谱工具集，包含后端、可视化前端与 DeepSeek Harness（DSH）记忆检索插件。
 
 ## 特性
 
-- **知识图谱记忆系统**：SQLite 持久化的实体 / 关系 / 事实记忆，通过 MCP（SSE / Streamable HTTP）暴露给 Reasonix、Claude Desktop 等 AI 客户端，也提供完整 REST API。
-- **手机负载监控**：通过 SSH 只读定期采样手机 `/proc` 数据（CPU / 内存 / 磁盘 / 进程 / 负载），**纯被动读取，绝不执行任何进程操作**。
-- **主题系统**：前端主色一键切换并持久化到后端，全站配色由主色派生。
-- **前端可视化控制台**：暗色主题、左侧栏悬停展开、无 emoji，内置总览 / 手机监控 / 知识图谱 / 网页工具 / 小游戏 / 系统设置等页面。
+- **知识图谱记忆系统**：SQLite 持久化实体、关系与事实，通过 MCP（Streamable HTTP / SSE）暴露给 DSH 等 AI 客户端，并提供 REST API。
+- **DSH 记忆检索插件**：`integrations/dsh-memory-search/`，从模型思考流检索图谱记忆并注入上下文，随本仓库一起分发。
+- **手机负载监控**：通过 SSH 只读采样手机 `/proc` 数据（CPU / 内存 / 磁盘 / 进程 / 负载），不执行进程操作。
+- **Windows 服务器性能监控**：通过 SSH 只读采集 Windows 服务器性能数据。
+- **MC 服务器控制台**：RCON 直连执行 `list`、`stop`、`spark tps` 等命令，需要网页访问密码。
+- **主题系统**：前端主色一键切换并持久化到后端。
+- **前端可视化控制台**：暗色主题、无 emoji，内置总览 / 手机监控 / Windows 监控 / 知识图谱 / 网页工具 / 小游戏 / 系统设置等页面。
 
 ```
-后端 (FastAPI + SQLite)  ──SSE──►  MCP 客户端 (Reasonix / Claude Desktop 等)
-                            │
-                            ├── /api/graph/*      知识图谱 REST 端点
-                            ├── /api/phone/*      手机负载监控 REST 端点
-                            ├── /api/theme/*      主题持久化 REST 端点
-                            └── 前端 Vue3 可视化控制台
+后端 (FastAPI + SQLite)  ──MCP──►  DSH / 其他 AI 客户端
+                             │
+                             ├── /api/graph/*       知识图谱 REST 端点
+                             ├── /api/phone/*       手机负载监控 REST 端点
+                             ├── /api/win/*         Windows 性能监控 REST 端点
+                             ├── /api/mc/*          MC 服务器控制台 REST 端点
+                             ├── /api/theme/*       主题持久化 REST 端点
+                             └── 前端 Vue3 可视化控制台
 ```
 
 ---
@@ -43,8 +46,11 @@ curl http://127.0.0.1:18000/api/health
 # 图谱数据
 curl http://127.0.0.1:18000/api/graph/roots
 
-# 手机负载（纯只读）
+# 手机负载
 curl http://127.0.0.1:18000/api/phone/status
+
+# Windows 服务器性能
+curl http://127.0.0.1:18000/api/win/status
 
 # 当前主题主色
 curl http://127.0.0.1:18000/api/theme
@@ -52,27 +58,27 @@ curl http://127.0.0.1:18000/api/theme
 
 ### 3. 连接 MCP 客户端
 
-在 AI 客户端（Reasonix、Claude Desktop 等）中注册 MCP 服务器：
+推荐 DSH 等客户端使用 Streamable HTTP：
 
 | 配置项 | 值 |
 |--------|-----|
 | 名称 | `knowledge-graph` |
-| 传输方式 | SSE |
-| 地址 | `http://127.0.0.1:18000/mcp/sse` |
+| 传输方式 | Streamable HTTP |
+| 地址 | `http://127.0.0.1:18000/mcp-http` |
 
-**Reasonix 中的注册命令：**
+旧客户端仍可使用 SSE：`http://127.0.0.1:18000/mcp/sse`。也支持无状态直调 `POST /mcp-direct`。
+
+### 4. 在 DSH 中启用记忆检索插件
+
+先在 DSH 的 MCP 配置中注册上面的 `knowledge-graph`（名称需与插件的 `toolPrefix` 一致），然后在 AIToolkit 根目录执行：
 
 ```bash
-# 在 Reasonix 会话中执行
-add_mcp_server \
-  name=knowledge-graph \
-  transport=sse \
-  url=http://127.0.0.1:18000/mcp/sse
+node integrations/dsh-memory-search/install.mjs
 ```
 
-注册后重启 Reasonix 会话即可使用全部知识图谱工具（见下文"工具参考"）。也支持无状态直调：`POST /mcp/direct` 与 `POST /mcp-direct`。
+脚本会把插件复制到当前 web profile 并在 `cordis.patch.yml` 中启用它。重启 DSH Web 后，插件会从模型思考流检索图谱记忆并注入上下文。插件的详细配置见 `integrations/dsh-memory-search/README.md`。
 
-### 4. 前端页面
+### 5. 前端页面
 
 打开 `http://127.0.0.1:15173`：
 
@@ -80,8 +86,9 @@ add_mcp_server \
 |------|------|------|
 | `/` | 总览 | 本地节点运行概览 |
 | `/phone-monitor` | 手机运行态势 | 手机 CPU / 内存 / 磁盘 / 进程实时曲线 |
+| `/win-monitor` | Windows 服务器监控 | Windows 服务器性能曲线 |
 | `/graph` | 知识图谱 | 图谱可视化与浏览 |
-| `/tools` | 网页工具 | 工具中心 |
+| `/tools` | 网页工具 | 工具中心与 MC 控制台 |
 | `/games` | 小游戏 | 休闲模块 |
 | `/settings` | 系统设置 | 主题主色切换（持久化） |
 
@@ -95,29 +102,33 @@ AI 的长期记忆，由 AI 自行维护更新。支持：
 
 - 实体（含关系声明）、事实的增删改查
 - 软删除 + 24h 自动物理清理，期间可恢复
-- CJK 分词 + 权重计分的语义搜索
+- 本地 ONNX 向量嵌入与纯向量语义检索（Qwen3-Embedding-0.6B，1024 维）
 - 固定注入（pinned）、根节点（is_root）、重要度排序
-- 实体合并（去重）、邻域 BFS 查询
+- 实体合并（去重）、邻域 BFS 查询、图谱体检、弱关联候选
 
 ### 手机负载监控
 
 通过 SSH 只读读取手机 `/proc` 数据：
 
-- CPU 使用率（优先 `/proc/stat` 双采样差分，回退到 `ps` 占用和，标注数据来源）
-- 内存 / 交换分区、磁盘占用、负载、运行时间、核心数
+- CPU 使用率、内存 / 交换分区、磁盘占用、负载、运行时间、核心数
 - 进程列表（CPU / 内存占用 Top）、历史曲线
 - 连接失败自动重连，连不上时返回 `ok=false`，不影响任何进程
 
 手机锁屏 / 后台时 Android 会限制读取全局 `/proc`（`stat` / `loadavg` / `net` 等），此时这些指标为空，内存 / 磁盘 / 进程表仍可用。
 
-> SSH 凭据通过 `backend/.env` 的 `PHONE_*` 配置，见下文"配置"。
+> SSH 凭据通过 `backend/.env` 的 `PHONE_*` 配置，见下文“配置”。
+
+### Windows 服务器性能监控
+
+通过 SSH + PowerShell 只读采集 Windows 服务器 CPU、内存、磁盘与进程数据，结果通过 `/api/win/status` 与 `/api/win/series` 提供。
+
+### MC 服务器控制台
+
+通过 Minecraft RCON 执行服务端命令。该入口可执行操作，访问密码通过 `backend/.env` 的 `MC_WEB_AUTH` 设置，请求需带 `X-MC-Auth` 头。
 
 ### 主题系统
 
-前端提供 9 种预设主色 + 自定义 hex，切换后：
-
-- 实时注入 CSS 变量（`--accent` / `--accent-bright` / `--accent-deep` / `--line` 等）派生全站配色
-- 持久化到后端 `backend/data/theme.json`，重启后保留
+前端提供 9 种预设主色 + 自定义 hex，切换后实时派生全站配色并持久化到 `backend/data/theme.json`。
 
 ---
 
@@ -128,27 +139,31 @@ AIToolkit/
 ├── start.bat / start.py          # 一键启动（后端 18000 + 前端 15173）
 ├── AGENTS.md                     # 项目开发记忆
 ├── BUGLOG.md                     # 已知坑记录
+├── integrations/
+│   └── dsh-memory-search/        # DSH 记忆检索插件源码与安装脚本
 ├── backend/
 │   ├── .env / .env.example       # 配置（.env 不入库）
 │   ├── requirements.txt
 │   └── app/
 │       ├── main.py               # FastAPI 入口：CORS、lifespan、路由挂载、MCP 端点
-│       ├── mcp_server.py         # MCP 工具定义（SSE / Streamable HTTP / direct）
+│       ├── mcp_server.py         # MCP 工具定义（Streamable HTTP / SSE / direct）
 │       ├── api/
-│       │   ├── graph.py          # 图谱 REST 端点（直调 core/memory）
+│       │   ├── graph.py          # 图谱 REST 端点（直调 core/graph）
 │       │   ├── phone_monitor.py  # 手机负载监控（SSH 只读轮询，凭据读 .env）
+│       │   ├── windows_monitor.py # Windows 服务器性能监控
+│       │   ├── mc_rcon.py        # MC 服务器 RCON 控制台
 │       │   └── theme.py          # 主题主色持久化
-│       ├── core/
-│       │   ├── db.py             # SQLite 连接 + init_db + 自动清理
-│       │   ├── graph.py          # Facade（re-export graph_crud/semantic_search/recall/view）
-│       │   ├── graph_crud.py     # 实体/关系/事实 CRUD、软删除、合并、邻域 BFS、pinned 实体
-│       │   ├── embedding.py      # 本地 ONNX 嵌入模型（Qwen3-Embedding-0.6B，1024 维）
-│       │   ├── semantic_search.py # 纯向量语义检索（原始文本 → 全库余弦）
-│       │   ├── recall.py         # 实体向量回填与自愈刷新
-│       │   ├── graph_view.py     # 前端可视化专用查询
-│       │   ├── memory.py         # 业务编排（直调 graph 子模块）
-│       │   ├── config.py         # pydantic-settings 配置（加载 .env）
-│       │   └── logger.py         # 日志
+│       └── core/
+│           ├── db.py             # SQLite 连接 + init_db + 自动清理
+│           ├── graph.py          # Facade（re-export graph_crud/semantic_search/recall/view）
+│           ├── graph_crud.py     # 实体/关系/事实 CRUD、软删除、合并、邻域 BFS、pinned 实体
+│           ├── embedding.py      # 本地 ONNX 嵌入模型（Qwen3-Embedding-0.6B，1024 维）
+│           ├── semantic_search.py # 纯向量语义检索（原始文本 → 全库余弦）
+│           ├── recall.py         # 实体向量回填与自愈刷新
+│           ├── graph_view.py     # 前端可视化专用查询
+│           ├── memory.py         # 业务编排（直调 graph 子模块）
+│           ├── config.py         # pydantic-settings 配置（加载 .env）
+│           └── logger.py         # 日志
 └── web/aitoolkit/
     ├── vite.config.ts            # proxy /api → 127.0.0.1:18000
     └── src/
@@ -215,7 +230,7 @@ AIToolkit/
 
 ## MCP 工具参考
 
-通过 MCP 暴露 18 个知识图谱工具，下表为其中的主要工具（固定注入、图谱体检与批量维护类未逐项展开）：
+通过 MCP 暴露 22 个知识图谱工具。
 
 ### 1. `get_entity`
 
@@ -252,7 +267,7 @@ AIToolkit/
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `nodes` | GraphNode[] | 新增/更新的实体列表（可含 content/relations） |
+| `nodes` | GraphNode[] | 新增/更新的实体列表（可含 content/relations/summary/keywords） |
 | `facts` | GraphFact[] | 关联事实 |
 | `importance` | int(1-10) | 重要度 |
 | `pinned` | bool | 是否固定注入 |
@@ -276,7 +291,7 @@ AIToolkit/
 
 ### 7. `update_memory`
 
-**无需删除重建**，原地修改已有记忆。
+原地修改已有记忆，无需删除重建。
 
 | target_type | target | updates 可用字段 |
 |-------------|--------|------------------|
@@ -307,6 +322,8 @@ AIToolkit/
 
 列出所有已软删除待清理的实体和事实（24 小时后自动物理删除）。无参数。
 
+其他工具包括 `list_pinned`、`get_entities`、`graph_health_check`、`weak_links`、`list_entities`、`mark_verified`、`batch_update_memory`、`list_tombstones`、`entity_history`、`rollback_entity`。
+
 ---
 
 ## REST API 端点
@@ -315,31 +332,37 @@ AIToolkit/
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/graph` | 全量图谱（节点+边，含 is_root 标记；不含事实） |
+| GET | `/api/graph` | 全量图谱（节点+边） |
 | GET | `/api/graph/roots` | 根实体列表（is_root=1） |
 | GET | `/api/graph/children?type=&name=` | 子节点 |
 | GET | `/api/graph/facts?type=&name=` | 实体关联事实 |
 | GET | `/api/graph/orphans` | 无关联的孤岛实体 |
-
-`/api/graph` 只返回 `nodes` 与 `edges`。事实详情改由 `/api/graph/facts` 按实体单独查询，此前全量接口附带的 500 条事实约占每次响应 300KB，而力导向图并不使用。
-
-### 图谱工具调用（REST）
-
-| 方法 | 路径 |
-|------|------|
-| POST | `/api/graph/tool/get_entity` |
-| POST | `/api/graph/tool/semantic_search` |
-| POST | `/api/graph/tool/save_to_graph` |
-| POST | `/api/graph/tool/list_memory` |
-| POST | `/api/graph/tool/delete_from_graph` |
-| POST | `/api/graph/tool/restore_memory` |
-| POST | `/api/graph/tool/list_deprecated` |
+| GET | `/api/graph/entities` | 分页列出实体（offset / limit / type / include_content） |
+| GET | `/api/graph/health` | 图谱体检（重复、过时、类型、悬空关系、lint） |
+| GET | `/api/graph/entities/history` | 实体历史版本（只读） |
+| GET | `/api/graph/weak-links` | 弱关联候选干跑（只读） |
 
 ### 手机监控（REST）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/phone/status` | 最新负载快照 + 历史曲线（纯只读，连不上返回 `ok=false`） |
+| GET | `/api/phone/series` | 历史采样序列 |
+
+### Windows 监控（REST）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/win/status` | 最新性能快照 |
+| GET | `/api/win/series` | 历史采样序列 |
+
+### MC 控制台（REST）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/mc/auth` | 网页密码认证 |
+| GET | `/api/mc/status` | 服务端状态 |
+| POST | `/api/mc/cmd` | 执行 RCON 命令（需 `X-MC-Auth` 头） |
 
 ### 主题（REST）
 
@@ -352,29 +375,33 @@ AIToolkit/
 
 | 路径 | 协议 | 说明 |
 |------|------|------|
+| `POST /mcp-http` | Streamable HTTP | DSH 等客户端推荐端点 |
 | `GET /mcp/sse` | SSE | 长连接入口 |
 | `POST /mcp/messages/?session_id=xxx` | JSON-RPC | SSE 会话消息 |
-| `POST /mcp/direct` | JSON-RPC | 无状态单次调用（无需 SSE 连接） |
-| `/mcp/`（Streamable HTTP） | JSON-RPC | Codex 等客户端的自定义 MCP |
-| `POST /mcp-direct` | JSON-RPC | 服务端直调封装（无 SSE 依赖） |
+| `POST /mcp-direct` | JSON-RPC | 无状态单次调用（不依赖 SSE 连接） |
 
 ---
 
 ## 配置（backend/.env）
 
-`.env` 不会提交到 Git，缺失时 `start.py` 会自动从 `.env.example` 复制。主要配置项：
+`.env` 不会提交到 Git，缺失时 `start.py` 会自动从 `.env.example` 复制。后端配置见 `backend/app/core/config.py` 与 `backend/.env.example`，主要分组如下：
 
 | 变量 | 说明 |
 |------|------|
-| `CHAT_PROVIDER` | provider：`deepseek` / `openai` / `anthropic` |
-| `DEEPSEEK_*` / `OPENAI_*` / `ANTHROPIC_*` | 各 provider 的 API Key / Base URL / 模型名 |
-| `PHONE_HOST` | 手机 SSH 地址（默认空，未配置则手机监控无数据） |
-| `PHONE_PORT` | SSH 端口（默认 8022） |
-| `PHONE_USER` | SSH 用户名 |
-| `PHONE_PASS` | SSH 密码 |
-| `PHONE_POLL_INTERVAL` | 采样间隔秒数（默认 3.0） |
-| `PREHEAT_*` | 预热白名单（空格分隔，格式 `path[:ext1,ext2,...]`） |
 | `FILE_TOOL_WHITELIST` | 文件操作工具白名单（逗号分隔） |
+| `DEPRECATED_RETENTION_HOURS` | 软删除内容保留窗口，默认 24 小时 |
+| `ENTITY_HISTORY_VERSIONS` | 每个实体保留的历史版本数，默认 5 |
+| `DUP_SIMILARITY_THRESHOLD` / `DUP_WATCH_THRESHOLD` | 体检重复候选阈值，默认 0.85 / 0.80 |
+| `STALE_DAYS_WARN` / `STALE_DAYS_ALERT` | 体检过时阈值，默认 90 / 180 天 |
+| `WEAK_LINK_*` | 弱关联候选阈值、自动写入阈值与度数上限 |
+| `PHONE_HOST` / `PHONE_PORT` / `PHONE_USER` / `PHONE_PASS` | 手机 SSH 连接（默认端口 8022） |
+| `PHONE_POLL_INTERVAL` | 手机采样间隔秒数（默认 3.0） |
+| `MC_RCON_HOST` / `MC_RCON_PORT` / `MC_RCON_PASS` | MC 服务器 RCON 连接 |
+| `MC_WEB_AUTH` | MC 控制台网页访问密码 |
+| `WIN_*` | Windows 服务器 SSH 连接与采样间隔 |
+| `PREHEAT_*` | 预热白名单，格式 `path[:ext1,ext2,...]` |
+
+旧 `.env.example` 中的 `CHAT_PROVIDER` 与各模型 provider 配置仍保留在模板中，后端知识图谱功能不依赖这些项。
 
 ---
 
@@ -399,7 +426,9 @@ AI 客户端 / 前端           后端                            SQLite
 - **MCP 路径**：`mcp_server.py` → `core/memory` → `core/graph.crud|semantic_search|recall|view` → `core/db` → SQLite
 - **REST 路径**：`api/graph.py` → `core/memory` → 同上
 - **前端可视化**：`api/graph.py` → `core/graph_view` → `core/db` → SQLite
-- **手机监控**：`phone_monitor.py` 后台线程 → SSH 只读 `/proc` → `_state` 内存快照 → `/api/phone/status`
+- **手机监控**：`phone_monitor.py` 后台线程 → SSH 只读 `/proc` → 内存快照 → `/api/phone/status`
+- **Windows 监控**：`windows_monitor.py` 后台线程 → SSH + PowerShell 只读采集 → 内存快照 → `/api/win/status`
+- **MC 控制台**：`mc_rcon.py` → RCON 协议 → Minecraft 服务端
 - **主题**：`theme.ts` → `/api/theme` → `data/theme.json`
 
 ---

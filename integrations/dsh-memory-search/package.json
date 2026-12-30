@@ -1,0 +1,38 @@
+{
+  "name": "dsh-memory-search",
+  "version": "0.7.0",
+  "description": "Forced knowledge-graph memory injection plugin for DSH: injects pinned entities plus pure-vector semantic search results (semantic_search, configurable cosine floor default 0.45) into the model on every first agent step (agent/pre-step), bypassing the approval prompt. Two separate injection messages render as two expandable cards below each turn's reply (conversation.chat.turnTail), because DSH 0.1.7 hides context rows in the chat flow. Web Settings tab controls injection behavior; per-conversation on/off toggle button in the composer tool row; configurable fixed-memory injection interval (every N turns); subagent injection toggle (off by default).",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    },
+    "./client": {
+      "default": "./client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
+	"peerDependencies": {
+		"@deepseek-ai/cordis": "^4.0.2",
+		"@deepseek-ai/dsh-llm": "^0.1.5-rc.1 || ^0.2.0-rc.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1",
+		"@deepseek-ai/schemastery": "^3.18.2"
+	}
+}
