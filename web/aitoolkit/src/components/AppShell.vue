@@ -11,8 +11,6 @@ function toggleSidebar() {
 const navItems = [
   { to: '/', label: '总览', key: 'overview' },
   { to: '/graph', label: '知识图谱', key: 'graph' },
-  { to: '/tools', label: '网页工具', key: 'tools' },
-  { to: '/games', label: '小游戏', key: 'games' },
 ]
 </script>
 
@@ -53,12 +51,6 @@ const navItems = [
             <template v-else-if="item.key === 'graph'">
               <circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="m8.2 7.3 2.2 8M15.8 7.3l-2.2 8M8.5 6h7" />
             </template>
-            <template v-else-if="item.key === 'tools'">
-              <path d="m14.7 6.3 3-3 3 3-3 3M4 20l9.7-9.7M13.5 4.5a4.4 4.4 0 0 0-5.7 5.7L3 15v5h5l4.8-4.8a4.4 4.4 0 0 0 5.7-5.7" />
-            </template>
-            <template v-else>
-              <path d="M4 8h16M6 5h.01M10 5h.01M14 5h.01M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M9 12h6M9 16h4" />
-            </template>
           </svg>
           <span class="nav-label">{{ item.label }}</span>
           <span class="nav-arrow">↗</span>
@@ -74,7 +66,7 @@ const navItems = [
           <small>所有数据仅在本机处理</small>
         </span>
       </RouterLink>
-      <div class="sidebar-foot">v0.1.0 <span>/</span> MONITORING SUITE</div>
+      <div class="sidebar-foot">v0.1.0 <span>/</span> KNOWLEDGE GRAPH</div>
     </aside>
 
     <section class="app-main">

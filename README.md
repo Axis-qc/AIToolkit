@@ -1,26 +1,22 @@
 # AIToolkit
 
-本地运行的 AI 知识图谱工具集，包含后端、可视化前端与 DeepSeek Harness（DSH）记忆检索插件。
+本地运行的知识图谱记忆工具，包含 FastAPI + SQLite 后端、MCP 接口、Vue 3 可视化前端与 DeepSeek Harness（DSH）记忆检索插件。
 
 ## 特性
 
 - **知识图谱记忆系统**：SQLite 持久化实体、关系与事实，通过 MCP（Streamable HTTP / SSE）暴露给 DSH 等 AI 客户端，并提供 REST API。
-- **DSH 记忆检索插件**：`integrations/dsh-memory-search/`，从模型思考流检索图谱记忆并注入上下文，随本仓库一起分发。
-- **手机负载监控**：通过 SSH 只读采样手机 `/proc` 数据（CPU / 内存 / 磁盘 / 进程 / 负载），不执行进程操作。
-- **Windows 服务器性能监控**：通过 SSH 只读采集 Windows 服务器性能数据。
-- **MC 服务器控制台**：RCON 直连执行 `list`、`stop`、`spark tps` 等命令，需要网页访问密码。
+- **项目域白名单**：实体可标注 `match_keywords`、`scope`、`project_domain`；`semantic_search` 支持按项目域过滤；DSH 插件依据思考文本累计项目域评分，高置信锁定后过滤其他项目实体。
+- **DSH 记忆检索插件**：`integrations/dsh-memory-search/`，从模型思考流检索图谱记忆并注入上下文。
+- **图谱可视化前端**：Vue 3 + three.js 三维力导向关系网。
 - **主题系统**：前端主色一键切换并持久化到后端。
-- **前端可视化控制台**：暗色主题、无 emoji，内置总览 / 手机监控 / Windows 监控 / 知识图谱 / 网页工具 / 小游戏 / 系统设置等页面。
 
 ```
 后端 (FastAPI + SQLite)  ──MCP──►  DSH / 其他 AI 客户端
                              │
                              ├── /api/graph/*       知识图谱 REST 端点
-                             ├── /api/phone/*       手机负载监控 REST 端点
-                             ├── /api/win/*         Windows 性能监控 REST 端点
-                             ├── /api/mc/*          MC 服务器控制台 REST 端点
-                             ├── /api/theme/*       主题持久化 REST 端点
-                             └── 前端 Vue3 可视化控制台
+                             ├── /api/theme/*       主题主色持久化
+                             ├── /mcp-http、/mcp/sse、/mcp-direct
+                             └── 前端 Vue 3 可视化控制台
 ```
 
 ---
@@ -46,12 +42,6 @@ curl http://127.0.0.1:18000/api/health
 # 图谱数据
 curl http://127.0.0.1:18000/api/graph/roots
 
-# 手机负载
-curl http://127.0.0.1:18000/api/phone/status
-
-# Windows 服务器性能
-curl http://127.0.0.1:18000/api/win/status
-
 # 当前主题主色
 curl http://127.0.0.1:18000/api/theme
 ```
@@ -76,7 +66,9 @@ curl http://127.0.0.1:18000/api/theme
 node integrations/dsh-memory-search/install.mjs
 ```
 
-脚本会把插件复制到当前 web profile 并在 `cordis.patch.yml` 中启用它。重启 DSH Web 后，插件会从模型思考流检索图谱记忆并注入上下文。插件的详细配置见 `integrations/dsh-memory-search/README.md`。
+脚本会把插件复制到当前 web profile 并在 `cordis.patch.yml` 中启用它。重启 DSH Web 后，插件会从模型思考流检索图谱记忆并注入上下文。
+
+项目域白名单由插件的 `domainWhitelistMode` 控制，默认 `off`。完整配置与门控行为见 [插件 README](integrations/dsh-memory-search/README.md)。
 
 ### 5. 前端页面
 
@@ -84,12 +76,8 @@ node integrations/dsh-memory-search/install.mjs
 
 | 路由 | 页面 | 说明 |
 |------|------|------|
-| `/` | 总览 | 本地节点运行概览 |
-| `/phone-monitor` | 手机运行态势 | 手机 CPU / 内存 / 磁盘 / 进程实时曲线 |
-| `/win-monitor` | Windows 服务器监控 | Windows 服务器性能曲线 |
-| `/graph` | 知识图谱 | 图谱可视化与浏览 |
-| `/tools` | 网页工具 | 工具中心与 MC 控制台 |
-| `/games` | 小游戏 | 休闲模块 |
+| `/` | 总览 | 知识图谱与主题外观入口 |
+| `/graph` | 知识图谱 | 三维力导向图谱可视化与浏览 |
 | `/settings` | 系统设置 | 主题主色切换（持久化） |
 
 ---
@@ -100,31 +88,22 @@ node integrations/dsh-memory-search/install.mjs
 
 AI 的长期记忆，由 AI 自行维护更新。支持：
 
-- 实体（含关系声明）、事实的增删改查
+- 实体（含关系声明）、事实的增删改查，以及实体历史版本与回滚
 - 软删除 + 24h 自动物理清理，期间可恢复
 - 本地 ONNX 向量嵌入与纯向量语义检索（Qwen3-Embedding-0.6B，1024 维）
-- 固定注入（pinned）、根节点（is_root）、重要度排序
+- 固定注入（pinned）、根节点（is_root）、重要度排序、过时标注与体检
 - 实体合并（去重）、邻域 BFS 查询、图谱体检、弱关联候选
 
-### 手机负载监控
+### 实体匹配关键词与项目域白名单
 
-通过 SSH 只读读取手机 `/proc` 数据：
-
-- CPU 使用率、内存 / 交换分区、磁盘占用、负载、运行时间、核心数
-- 进程列表（CPU / 内存占用 Top）、历史曲线
-- 连接失败自动重连，连不上时返回 `ok=false`，不影响任何进程
-
-手机锁屏 / 后台时 Android 会限制读取全局 `/proc`（`stat` / `loadavg` / `net` 等），此时这些指标为空，内存 / 磁盘 / 进程表仍可用。
-
-> SSH 凭据通过 `backend/.env` 的 `PHONE_*` 配置，见下文“配置”。
-
-### Windows 服务器性能监控
-
-通过 SSH + PowerShell 只读采集 Windows 服务器 CPU、内存、磁盘与进程数据，结果通过 `/api/win/status` 与 `/api/win/series` 提供。
-
-### MC 服务器控制台
-
-通过 Minecraft RCON 执行服务端命令。该入口可执行操作，访问密码通过 `backend/.env` 的 `MC_WEB_AUTH` 设置，请求需带 `X-MC-Auth` 头。
+- 实体新增三个字段：`match_keywords`（字符串数组，最多 16 个、每个 2-48 字）、`scope`（`general` / `project` / `unknown`）、`project_domain`（仅 `scope=project` 时非空）。
+- 受控项目域由 `PROJECT_DOMAINS` 配置，默认：`stellaris,staraxis,qqbot,dsh_aitoolkit,blender,mc,starsector`。
+- `score_project_domains(text)` 扫描活跃的 `scope=project` 实体的 `match_keywords`，按项目域统计命中关键词数并返回命中的词。同一关键词出现在多个项目域时视为歧义，不参与任何域计分；ASCII 标识符按词边界匹配，中文按子串匹配，大小写不敏感。
+- `semantic_search` 新增 `project_domain` 与 `include_unknown`：传入 `project_domain` 后只保留 `scope=general`、`include_unknown=true` 时的 `scope=unknown`，以及 `project_domain` 匹配的 `scope=project` 实体；过滤发生在 `top_k` 截断之前。
+- DSH 插件的白名单模式由 `domainWhitelistMode` 控制：`off`（默认，不评分不过滤）、`log`（评分并记日志，不传过滤参数）、`enforce`（高置信锁定后传过滤参数）。
+- 插件在每步用上一步思考文本调用 `score_project_domains`，把各域命中数累加到 `domainScores`。`purity = top / total`，`margin = (top - second) / total`。
+- 默认 `high` 门槛为 `top >= 10`、`purity >= 0.85`、`margin >= 0.70`；`medium` 门槛为 `top >= 3`、`purity >= 0.60`、`margin >= 0.30`。达到 high 后锁定 `activeDomain`，锁定后保持；只有另一域连续 `domainSwitchConfirmSteps`（默认 2）步达到 high 且成为 top 才切换。
+- 没有思考文本的步骤保留已有累计与锁定；评分调用失败时该步按未过滤处理。
 
 ### 主题系统
 
@@ -137,10 +116,10 @@ AI 的长期记忆，由 AI 自行维护更新。支持：
 ```
 AIToolkit/
 ├── start.bat / start.py          # 一键启动（后端 18000 + 前端 15173）
-├── AGENTS.md                     # 项目开发记忆
-├── BUGLOG.md                     # 已知坑记录
+├── README.md
+├── AGENTS.md / BUGLOG.md         # 项目开发约定与已知坑
 ├── integrations/
-│   └── dsh-memory-search/        # DSH 记忆检索插件源码与安装脚本
+│   └── dsh-memory-search/        # DSH 记忆检索插件（安装脚本、源码、自测）
 ├── backend/
 │   ├── .env / .env.example       # 配置（.env 不入库）
 │   ├── requirements.txt
@@ -149,53 +128,64 @@ AIToolkit/
 │       ├── mcp_server.py         # MCP 工具定义（Streamable HTTP / SSE / direct）
 │       ├── api/
 │       │   ├── graph.py          # 图谱 REST 端点（直调 core/graph）
-│       │   ├── phone_monitor.py  # 手机负载监控（SSH 只读轮询，凭据读 .env）
-│       │   ├── windows_monitor.py # Windows 服务器性能监控
-│       │   ├── mc_rcon.py        # MC 服务器 RCON 控制台
 │       │   └── theme.py          # 主题主色持久化
 │       └── core/
 │           ├── db.py             # SQLite 连接 + init_db + 自动清理
-│           ├── graph.py          # Facade（re-export graph_crud/semantic_search/recall/view）
-│           ├── graph_crud.py     # 实体/关系/事实 CRUD、软删除、合并、邻域 BFS、pinned 实体
+│           ├── graph.py          # Facade（re-export graph_crud/semantic_search/recall/view 等）
+│           ├── graph_crud.py     # 实体/关系/事实 CRUD、软删除、合并、邻域、历史
+│           ├── graph_health.py   # 图谱体检
+│           ├── weak_link.py      # 弱关联候选
+│           ├── domain_match.py   # 项目域关键词匹配与计分
 │           ├── embedding.py      # 本地 ONNX 嵌入模型（Qwen3-Embedding-0.6B，1024 维）
-│           ├── semantic_search.py # 纯向量语义检索（原始文本 → 全库余弦）
+│           ├── semantic_search.py # 纯向量语义检索与项目域过滤
 │           ├── recall.py         # 实体向量回填与自愈刷新
 │           ├── graph_view.py     # 前端可视化专用查询
-│           ├── memory.py         # 业务编排（直调 graph 子模块）
+│           ├── memory.py         # 业务编排与字段校验
 │           ├── config.py         # pydantic-settings 配置（加载 .env）
 │           └── logger.py         # 日志
 └── web/aitoolkit/
     ├── vite.config.ts            # proxy /api → 127.0.0.1:18000
     └── src/
-        ├── api/                  # graph.ts / phoneMonitor.ts（REST 客户端）
+        ├── api/graph.ts          # 图谱 REST 客户端
         ├── components/
-        │   ├── AppShell.vue      # 左侧栏导航 + 顶栏布局
-        │   └── graph/            # 图谱可视化组件
+        │   ├── AppShell.vue      # 左侧栏导航 + 内容布局
+        │   └── graph/            # 图谱可视化组件（three.js）
         ├── stores/theme.ts       # 主题状态（主色持久化）
-        └── views/                # Home / PhoneMonitor / GraphPage / Tools / Games / Settings
+        ├── router/index.ts       # /、/graph、/settings
+        └── views/                # HomeView / GraphPageView / SettingsView
 ```
 
 ---
 
 ## 数据表结构
 
-知识图谱存储在三张 SQLite 表中：
+知识图谱数据存放在 `backend/data/graph.db`（SQLite）。核心表包括 `entities`、`relation_index`、`facts` 与 `entity_history`。
 
 ### `entities` — 实体主表
 
 | 列名 | 类型 | 说明 |
 |------|------|------|
-| `name` | TEXT PK | 实体名称（唯一标识） |
+| `id` | INTEGER PK | 自增主键 |
+| `name` | TEXT UNIQUE | 实体名称（唯一标识） |
 | `type` | TEXT NOT NULL | 实体类型，如 `User` / `AI` / `Project` |
-| `content` | TEXT | 实体描述/备注，参与搜索 |
-| `relations` | TEXT | JSON 数组，关系声明 `[{"name":"目标","rel":"关系类型"}]` |
+| `content` | TEXT | 实体描述/备注 |
+| `summary` | TEXT | 向量检索摘要（800 字内，结论先行） |
+| `keywords` | TEXT | JSON 数组，检索用的别名与口语说法 |
+| `relations` | TEXT | JSON 数组，关系声明 `[{"id": 目标实体 id, "rel": "关系类型"}]` |
 | `properties` | TEXT | JSON 对象，自定义属性 |
-| `importance` | INTEGER | 排序权重 1–10 |
-| `pinned` | INTEGER | 是否固定注入（搜索时置顶） |
+| `importance` | INTEGER | 重要度 1–10 |
+| `pinned` | INTEGER | 是否固定注入 |
 | `is_root` | INTEGER | 根节点标记 |
-| `created_at` | TEXT | 创建时间 |
-| `updated_at` | TEXT | 最后更新时间 |
+| `stale_check` | INTEGER | 是否参与过时检查，默认 1 |
+| `match_keywords` | TEXT NOT NULL DEFAULT '[]' | JSON 字符串数组，项目域匹配关键词（最多 16 个） |
+| `scope` | TEXT NOT NULL DEFAULT 'unknown' | 适用范围：`general` / `project` / `unknown` |
+| `project_domain` | TEXT | `scope=project` 时的受控项目域，否则 NULL |
+| `created_at` / `updated_at` | TEXT | 创建 / 最后更新时间 |
 | `deprecated_at` | TEXT | 软删除时间，NULL=有效 |
+| `stale_marked_at` / `verified_until` | TEXT | 过时标注时间与核实有效期 |
+| `embedding` | TEXT | 实体向量（由嵌入系统维护） |
+
+`match_keywords`、`scope`、`project_domain` 不参与向量指纹，修改它们不会触发向量重算。
 
 ### `relation_index` — 关系索引（由 `entities.relations` 自动派生）
 
@@ -219,110 +209,112 @@ AIToolkit/
 | `about_entities` | TEXT | JSON 数组，关联的实体名称列表 |
 | `deprecated_at` | TEXT | 软删除时间，NULL=有效 |
 
+### `entity_history` — 实体历史快照
+
+每个实体默认保留最近 5 版就地修改前的文本快照（`ENTITY_HISTORY_VERSIONS` 可调），不存向量。`entity_history` 查看各版摘要或全文，`rollback_entity` 回滚；回滚前会先把当前状态再存一版，`facts` 的归属不随回滚还原。
+
 ### 关系说明
 
-- **关系由发起者维护**：每个实体在自己的 `relations` JSON 中声明指向谁、什么关系。删除实体时其出边自动作废。
-- **自动索引**：写入实体时 `refresh_relation_index()` 自动将 `relations` JSON 同步到 `relation_index` 表，查询不走 JSON 解析。
-- **软删除联动**：实体被软删时，出边直接删除，入边标记 `deprecated_at`；恢复时入边清标记、出边从 JSON 重建。
-- **24h 自动清理**：`cleanup_expired()` 定时物理删除过期数据。
+- **关系由发起者维护**：每个实体在自己的 `relations` JSON 中声明指向哪个实体、什么关系，存储时只保存目标 id 与关系类型。
+- **自动索引**：写入实体时 `refresh_relation_index()` 自动将关系同步到按名字存储的 `relation_index` 表，查询不走 JSON 解析。
+- **软删除联动**：实体被软删时，出边直接删除，入边标记 `deprecated_at`；恢复时入边清标记、出边重建。
+- **24h 自动清理**：`cleanup_expired()` 定时物理删除过期数据，清除前写入 `tombstones` 供追溯。
 
 ---
 
 ## MCP 工具参考
 
-通过 MCP 暴露 22 个知识图谱工具。
+通过 MCP 暴露 21 个知识图谱工具。
 
-### 1. `get_entity`
+| 工具 | 作用 |
+|------|------|
+| `get_entity` | 按名称读取单个实体的完整字段 |
+| `get_entities` | 批量读取实体（命中与缺失名单） |
+| `semantic_search` | 纯向量语义检索，可按项目域过滤 |
+| `score_project_domains` | 按实体 `match_keywords` 给文本按项目域计分 |
+| `save_to_graph` | 写入或更新实体、事实 |
+| `list_memory` | 类型骨架浏览 |
+| `list_pinned` | 列出固定注入实体 |
+| `list_entities` | 分页列出实体 |
+| `update_memory` | 原地更新实体或事实 |
+| `batch_update_memory` | 批量改类型、重要度、过时标注、软删除 |
+| `delete_from_graph` | 软删除实体或事实 |
+| `restore_memory` | 恢复软删除内容 |
+| `list_deprecated` | 列出待清理的软删除内容 |
+| `list_tombstones` | 查看已物理清除的墓碑记录 |
+| `merge_entities` | 合并重复实体（支持 `preview` 干跑） |
+| `graph_health_check` | 图谱体检（重复、过时、类型、悬空关系、lint） |
+| `weak_links` | 弱关联候选干跑（只读报告，不写关系） |
+| `mark_verified` | 批量写入或清除过时标注 |
+| `entity_history` | 查看实体历史版本 |
+| `rollback_entity` | 回滚实体到历史版本 |
+| `backfill_embeddings` | 回填或刷新实体向量 |
 
-精准匹配读取单个实体的完整字段。未找到返回 `null`。
+### `get_entity` / `get_entities`
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| `name` | string | 实体名称（精准匹配，必填） |
+- `get_entity(name)`：返回 `name`、`type`、`content`、`summary`、`keywords`、`relations`、`match_keywords`、`scope`、`project_domain`、`properties`、`importance`、`pinned`、`is_root`、`stale_check`、`created_at`、`updated_at`、`deprecated_at`、`stale`（达到过时阈值才有）。
+- `get_entities(names)`：返回 `found` 与 `missing` 两份名单，每条命中含完整字段。
 
-返回值：`dict`，包含 `name`、`type`、`content`、`relations`、`properties`、`importance`、`pinned`、`is_root`、`created_at`、`updated_at`、`deprecated_at`。
-
-### 2. `semantic_search`
-
-语义检索。把原始文本直接交给本地嵌入模型（Qwen3-Embedding-0.6B，1024 维），与全库实体向量算余弦，按相似度降序返回。不切词、不做字面包含匹配。
+### `semantic_search`
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | `query` | string | 用户原始文本，不做预处理（必填） |
 | `top_k` | int | 返回结果数（默认 10） |
-| `min_cosine` | float | 最低余弦，默认 0.0 不过滤；阈值档位随模型变过，换模型后须重新标定，不要沿用 bge 时代的 0.45/0.52/0.60 |
+| `min_cosine` | float | 最低余弦，默认 0.0 不过滤；阈值随嵌入模型标定 |
 | `with_diagnostics` | bool | 是否返回 `arms` 与 `vector_arm` 摘要（默认 true） |
+| `project_domain` | string | 可选项目域白名单；传值时只留 `general`、允许的 `unknown` 与匹配域 `project` 实体 |
+| `include_unknown` | bool | 传 `project_domain` 时是否保留 `scope=unknown`（默认 true） |
 
-返回值：`list[dict]`，每个元素包含 `entity`、`type`、`importance`、`pinned`、`cosine`。模型不可用时返回带 `model_available: false` 的错误项，不返回空数组。
+返回 `list[dict]`，每项包含 `entity`、`type`、`importance`、`pinned`、`cosine`。带 `project_domain` 时，`vector_arm` 包含 `whitelist_domain`、`include_unknown`、`filtered_by_scope`。模型不可用时返回带 `model_available: false` 的错误项。
 
-### 3. `backfill_embeddings`
-
-回填或刷新实体向量，供语义检索使用。只对正文指纹变化的实体重算，因此可重复调用。无参数。
-
-返回值：`dict`，包含 `checked`、`updated`、`failed`、`skipped_empty` 统计。
-
-### 4. `save_to_graph`
-
-保存实体（含关系声明）和事实到知识图谱。关系嵌入在 `GraphNode.relations` 中，无需单独传参。
+### `score_project_domains`
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `nodes` | GraphNode[] | 新增/更新的实体列表（可含 content/relations/summary/keywords） |
-| `facts` | GraphFact[] | 关联事实 |
-| `importance` | int(1-10) | 重要度 |
+| `text` | string | 要判断归属项目域的原始文本（必填） |
+
+输入 `StarAxis UE 5.9 RTS 客户端镜头与单位框选移动开发` 时返回：
+
+```json
+{
+  "counts": {"stellaris": 0, "staraxis": 2, "qqbot": 0, "dsh_aitoolkit": 0, "blender": 0, "mc": 0, "starsector": 0},
+  "matched": {"stellaris": [], "staraxis": ["rts", "staraxis"], "qqbot": [], "dsh_aitoolkit": [], "blender": [], "mc": [], "starsector": []}
+}
+```
+
+`counts` 与 `matched` 始终包含全部受控项目域。只统计 `scope=project` 且 `project_domain` 受控的活跃实体；歧义关键词不参与计分。ASCII/标识符按词边界匹配，中文按子串匹配，大小写不敏感。只读。
+
+### `save_to_graph`
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `nodes` | GraphNode[] | 要新增/更新的实体 |
+| `facts` | GraphFact[] | 要关联的事实 |
+| `importance` | int(1-10) | 统一重要度；节点自带 `importance` 时以节点为准 |
 | `pinned` | bool | 是否固定注入 |
+| `is_root` | bool | 是否设为根节点 |
 
-### 5. `list_memory`
+`GraphNode` 字段：`name`、`type`、`content`（必填），可选 `summary`、`keywords`、`match_keywords`、`scope`、`project_domain`、`relations`、`properties`、`importance`、`is_root`、`stale_check`。不传或传 `None` 的字段保留旧值；`match_keywords` 传空数组清空。`scope=project` 必须同时给受控的 `project_domain`，`general`/`unknown` 时 `project_domain` 必须为空。
 
-分层浏览知识图谱。无参数时返回类型概览；传入 type 列出该类型下所有实体。
+### `update_memory`
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| `type` | string | （可选）实体类型，如 `User`/`AI`/`Project`。不传则返回类型概览 |
+| `target_type` | `target` | `updates` 可用字段 |
+|---------------|----------|--------------------|
+| `fact` | 事实数字 ID | `content`、`type`、`about_entities` |
+| `entity` | 实体名称 | `type`、`properties`、`content`、`relations`、`summary`、`keywords`、`match_keywords`、`scope`、`project_domain`、`name` |
+| `entity_importance` | 实体名称 | `importance`（1-10） |
+| `entity_pinned` | 实体名称 | `pinned`（true/false） |
+| `entity_root` | 实体名称 | `is_root`（true/false） |
+| `entity_stale_check` | 实体名称 | `stale_check`（true/false） |
 
-### 6. `delete_from_graph`
+`target_type=entity` 时还支持部分修改：`properties` 按键合并、`remove_property_keys` 删键、`replace_properties` 整体覆盖；`relations` 全量替换、`add_relations` / `remove_relations` 增删；`content_replace={old, new}` 只改正文中唯一命中的一段。`match_keywords` 不进向量指纹，`summary` / `keywords` 改动会触发该实体向量重算。
 
-软删除实体或事实。标记为作废，24 小时后自动物理删除，期间可用 `restore_memory` 恢复。
+### `merge_entities` / `entity_history` / `rollback_entity`
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| `target_type` | string | `entity` / `fact` / `fact_by_content` |
-| `target` | string | 目标标识 |
-
-### 7. `update_memory`
-
-原地修改已有记忆，无需删除重建。
-
-| target_type | target | updates 可用字段 |
-|-------------|--------|------------------|
-| `fact` | 事实数字 ID | `content`, `type`, `about_entities` |
-| `entity` | 实体名称 | `name`, `type`, `properties`, `content`, `relations` |
-| `entity_importance` | 实体名称 | `importance`(1-10) |
-| `entity_pinned` | 实体名称 | `pinned`(true/false) |
-
-### 8. `merge_entities`
-
-将源实体合并到目标实体：迁移所有关系、事实、属性，然后软删除源实体。
-
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| `source` | string | 源实体名称（合并后被删除） |
-| `target` | string | 目标实体名称（接收所有数据） |
-
-### 9. `restore_memory`
-
-恢复已软删除的实体或事实。软删除后 24 小时内可恢复。
-
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| `target_type` | string | `entity`（按名称）/ `fact`（按 ID） |
-| `target` | string | 实体名称或事实数字 ID |
-
-### 10. `list_deprecated`
-
-列出所有已软删除待清理的实体和事实（24 小时后自动物理删除）。无参数。
-
-其他工具包括 `list_pinned`、`get_entities`、`graph_health_check`、`weak_links`、`list_entities`、`mark_verified`、`batch_update_memory`、`list_tombstones`、`entity_history`、`rollback_entity`。
+- `merge_entities(source, target, preview=false)`：把源实体的关系、事实关联和属性迁移到目标实体，然后软删除源实体。`preview=true` 只干跑并报告冲突。
+- `entity_history(name, version=null, limit=null)`：不传 `version` 列出历史版本摘要；传 `version` 返回该版全文。
+- `rollback_entity(name, version, dry_run=true, new_name=null)`：默认只输出 diff，不写库；确认后传 `dry_run=false` 执行。
 
 ---
 
@@ -338,38 +330,22 @@ AIToolkit/
 | GET | `/api/graph/facts?type=&name=` | 实体关联事实 |
 | GET | `/api/graph/orphans` | 无关联的孤岛实体 |
 | GET | `/api/graph/entities` | 分页列出实体（offset / limit / type / include_content） |
-| GET | `/api/graph/health` | 图谱体检（重复、过时、类型、悬空关系、lint） |
+| GET | `/api/graph/health` | 图谱体检（可用 `checks` 只跑部分检查） |
 | GET | `/api/graph/entities/history` | 实体历史版本（只读） |
 | GET | `/api/graph/weak-links` | 弱关联候选干跑（只读） |
-
-### 手机监控（REST）
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/api/phone/status` | 最新负载快照 + 历史曲线（纯只读，连不上返回 `ok=false`） |
-| GET | `/api/phone/series` | 历史采样序列 |
-
-### Windows 监控（REST）
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/api/win/status` | 最新性能快照 |
-| GET | `/api/win/series` | 历史采样序列 |
-
-### MC 控制台（REST）
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/api/mc/auth` | 网页密码认证 |
-| GET | `/api/mc/status` | 服务端状态 |
-| POST | `/api/mc/cmd` | 执行 RCON 命令（需 `X-MC-Auth` 头） |
 
 ### 主题（REST）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/theme` | 当前主题主色 `{"accent":"#d4af37"}` |
-| PUT | `/api/theme` | 保存主色，body `{"accent":"#rgb|#rrggbb"}`，持久化到 `data/theme.json` |
+| PUT | `/api/theme` | 保存主色，body `{"accent":"#rgb|#rrggbb"}`，持久化到 `backend/data/theme.json` |
+
+### 服务健康
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/health` | 返回 `{"status":"ok"}` |
 
 ### MCP 端点
 
@@ -384,7 +360,7 @@ AIToolkit/
 
 ## 配置（backend/.env）
 
-`.env` 不会提交到 Git，缺失时 `start.py` 会自动从 `.env.example` 复制。后端配置见 `backend/app/core/config.py` 与 `backend/.env.example`，主要分组如下：
+`.env` 不会提交到 Git，缺失时 `start.py` 会自动从 `.env.example` 复制。后端配置见 `backend/app/core/config.py` 与 `backend/.env.example`：
 
 | 变量 | 说明 |
 |------|------|
@@ -393,43 +369,22 @@ AIToolkit/
 | `ENTITY_HISTORY_VERSIONS` | 每个实体保留的历史版本数，默认 5 |
 | `DUP_SIMILARITY_THRESHOLD` / `DUP_WATCH_THRESHOLD` | 体检重复候选阈值，默认 0.85 / 0.80 |
 | `STALE_DAYS_WARN` / `STALE_DAYS_ALERT` | 体检过时阈值，默认 90 / 180 天 |
-| `WEAK_LINK_*` | 弱关联候选阈值、自动写入阈值与度数上限 |
-| `PHONE_HOST` / `PHONE_PORT` / `PHONE_USER` / `PHONE_PASS` | 手机 SSH 连接（默认端口 8022） |
-| `PHONE_POLL_INTERVAL` | 手机采样间隔秒数（默认 3.0） |
-| `MC_RCON_HOST` / `MC_RCON_PORT` / `MC_RCON_PASS` | MC 服务器 RCON 连接 |
-| `MC_WEB_AUTH` | MC 控制台网页访问密码 |
-| `WIN_*` | Windows 服务器 SSH 连接与采样间隔 |
-| `PREHEAT_*` | 预热白名单，格式 `path[:ext1,ext2,...]` |
+| `WEAK_LINK_TOP_K` / `WEAK_LINK_MIN_COSINE` / `WEAK_LINK_AUTO_COSINE` / `WEAK_LINK_DEGREE_CAP` | 弱关联候选的最近邻数、余弦下限、自动写入阈值、度数上限 |
+| `WEAK_LINK_DUP_CONTENT_COSINE` / `WEAK_LINK_DUP_NAME_SIMILARITY` | 弱关联里疑似重复的分流阈值 |
+| `MATCH_KEYWORDS_MAX_COUNT` / `MATCH_KEYWORDS_MAX_CHARS` / `MATCH_KEYWORDS_MIN_CHARS` | 匹配关键词条数与长度限制，默认 16 / 48 / 2 |
+| `PROJECT_DOMAINS` | 受控项目域，逗号分隔，默认 `stellaris,staraxis,qqbot,dsh_aitoolkit,blender,mc,starsector` |
 
-旧 `.env.example` 中的 `CHAT_PROVIDER` 与各模型 provider 配置仍保留在模板中，后端知识图谱功能不依赖这些项。
+插件的检索阈值、`domainWhitelistMode` 等配置在 DSH profile 的 `cordis.patch.yml` 的 `memory-search` 块中，说明见 [插件 README](integrations/dsh-memory-search/README.md)。
 
 ---
 
 ## 数据流
 
-```
-AI 客户端 / 前端           后端                            SQLite
-    │                      │                               │
-    ├── save_to_graph ────►│ api/graph.py                  │
-    │                      │──► memory.save ──────────────►│
-    │                      │                               │
-    ├── semantic_search ──►│──► memory.semantic_search      │
-    │                      │    └► semantic_search         │
-    │                      │       (embedding ── cosine) ──►│
-    │                      │◄─── 原始结果 ◄───────────────│
-    │                      │                               │
-    ├── list_memory ──────►│──► memory.list_memory ────────►│
-    │                      │                               │
-    └── delete_from_graph ►│──► memory.delete_memory ─────►│
-```
-
-- **MCP 路径**：`mcp_server.py` → `core/memory` → `core/graph.crud|semantic_search|recall|view` → `core/db` → SQLite
+- **MCP 路径**：`mcp_server.py` → `core/memory` → `core/graph.crud|semantic_search|recall|view` 与 `core/domain_match` → `core/db` → SQLite
 - **REST 路径**：`api/graph.py` → `core/memory` → 同上
 - **前端可视化**：`api/graph.py` → `core/graph_view` → `core/db` → SQLite
-- **手机监控**：`phone_monitor.py` 后台线程 → SSH 只读 `/proc` → 内存快照 → `/api/phone/status`
-- **Windows 监控**：`windows_monitor.py` 后台线程 → SSH + PowerShell 只读采集 → 内存快照 → `/api/win/status`
-- **MC 控制台**：`mc_rcon.py` → RCON 协议 → Minecraft 服务端
-- **主题**：`theme.ts` → `/api/theme` → `data/theme.json`
+- **主题**：`stores/theme.ts` → `/api/theme` → `backend/data/theme.json`
+- **记忆检索插件**：DSH 思考流 → `semantic_search` / `score_project_domains` → MCP → 知识图谱
 
 ---
 

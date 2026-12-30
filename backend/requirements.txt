@@ -5,7 +5,6 @@ pydantic
 pydantic-settings
 pyyaml
 mcp>=1.0.0
-paramiko
 
 # 语义检索：本地 ONNX 嵌入模型（纯 CPU，不依赖 PyTorch）。
 # 模型文件首次使用时下载到 backend/data/models/，不写用户目录。
