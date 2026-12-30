@@ -78,6 +78,12 @@ from .semantic_search import (
     semantic_search,
 )
 
+# 项目域匹配计分
+from .domain_match import (
+    score_project_domains,
+    invalidate_domain_index,
+)
+
 # 实体向量回填与自愈刷新
 from .recall import (
     backfill,
@@ -109,4 +115,3 @@ from .graph_view import (
     get_orphans,
     get_full_graph,
 )
-

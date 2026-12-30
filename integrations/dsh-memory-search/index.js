@@ -68,6 +68,9 @@ export const PINNED_SOURCE_KIND = "dsh-memory-search-pinned";
 /** 向量检索注入消息的 source.kind。字符串保持不变，前端按此渲染卡片。 */
 export const RECALL_SOURCE_KIND = "dsh-memory-search-recall";
 
+/** 项目域白名单模式：off 不评分，log 只评分并记录，enforce 将锁定域传给服务端过滤。 */
+export const DOMAIN_WHITELIST_MODES = ["off", "log", "enforce"];
+
 /** 插件配置 schema（全部带默认值，可直接零配置使用）。 */
 export const Config = z.object({
 	/**
@@ -115,6 +118,28 @@ export const Config = z.object({
 	 * 没被反复提到就说明本步不需要记忆。设 1 恢复旧的无门槛行为。
 	 */
 	minVotes: z.number().default(2).volatile(),
+	/**
+	 * 项目域白名单模式：off 不评分；log 评分并记录日志但不传过滤参数；
+	 * enforce 在最近一次评分有效且已有锁定域时，把 project_domain/include_unknown
+	 * 传给 semantic_search，由服务端做白名单过滤。
+	 */
+	domainWhitelistMode: z.string().default("off").volatile(),
+	/** 项目域判分 MCP 工具名（与 toolPrefix 拼成模型侧工具全名）。 */
+	domainToolName: z.string().default("score_project_domains").volatile(),
+	/** high 档门槛：累计 domainScores 的 top 域命中数、纯度（top/total）、领先幅度（(top-second)/total）。 */
+	domainGateMinTop: z.number().min(0).default(10).volatile(),
+	domainGateMinPurity: z.number().min(0).max(1).default(0.85).volatile(),
+	domainGateMinMargin: z.number().min(0).max(1).default(0.70).volatile(),
+	/** medium 档门槛（同样按累计 domainScores 计算）：只记录档位，不触发锁定或切换。 */
+	domainMediumMinTop: z.number().min(0).default(3).volatile(),
+	domainMediumMinPurity: z.number().min(0).max(1).default(0.60).volatile(),
+	domainMediumMinMargin: z.number().min(0).max(1).default(0.30).volatile(),
+	/** 已锁定后，另一域连续多少步累计 gate=high 且累计 top 指向该域才切换。 */
+	domainSwitchConfirmSteps: z.number().min(1).default(2).volatile(),
+	/** enforce 过滤时是否保留 scope=unknown 的实体（透传 include_unknown）。 */
+	domainIncludeUnknown: z.boolean().default(true).volatile(),
+	/** 单步送评 reasoning 文本的最大字符数，超出截断。 */
+	domainScoreMaxChars: z.number().min(1).default(20000).volatile(),
 	/** 对命中结果中前 N 个实体补充 get_entity 详情（0 表示不补充）。 */
 	detailLimit: z.number().default(2),
 	/** 查询文本最大长度（超出截断）。 */
@@ -250,6 +275,149 @@ function structuredOf(result) {
 }
 
 /**
+ * 按累计 domainScores 计算项目域门控：top/total 得纯度，top-second 比 total 得领先幅度。
+ * 计数为 0 或非数字的项不参与排序；并列时按域名排序保证 top 选择确定。
+ * @param {Record<string, number>} counts - 累计 domainScores（不是单步 counts）。
+ * @param {object} limits - 含 high / medium 两档门槛的配置对象。
+ * @returns {{topDomain: string|null, top: number, second: number, total: number, purity: number, margin: number, gate: "high"|"medium"|"low"}}
+ */
+export function evaluateDomainGate(counts, limits) {
+	const entries = Object.entries(counts ?? {})
+		.filter(([, value]) => typeof value === "number" && Number.isFinite(value) && value > 0)
+		.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+	const topDomain = entries.length > 0 ? entries[0][0] : null;
+	const top = entries.length > 0 ? entries[0][1] : 0;
+	const second = entries.length > 1 ? entries[1][1] : 0;
+	const total = entries.reduce((sum, [, value]) => sum + value, 0);
+	const purity = total > 0 ? top / total : 0;
+	const margin = total > 0 ? (top - second) / total : 0;
+	let gate = "low";
+	if (
+		top >= limits.domainGateMinTop &&
+		purity >= limits.domainGateMinPurity &&
+		margin >= limits.domainGateMinMargin
+	) {
+		gate = "high";
+	} else if (
+		top >= limits.domainMediumMinTop &&
+		purity >= limits.domainMediumMinPurity &&
+		margin >= limits.domainMediumMinMargin
+	) {
+		gate = "medium";
+	}
+	return { topDomain, top, second, total, purity, margin, gate };
+}
+
+/**
+ * 项目域锁定状态机。首次 gate=high 锁定 top 域；锁定后 gate 降到 medium/low
+ * 仍保持（sticky）；只有另一域连续 confirmSteps 步 gate=high 且 top 指向该域才切换。
+ * 任何不构成同域连续挑战的步骤都会重置挑战计数。
+ * @param {{activeDomain: string|null, challengerDomain: string|null, challengerStreak: number}} state
+ * @param {{topDomain: string|null, gate: string}} evaluation - evaluateDomainGate 的结果。
+ * @param {number} confirmSteps - 连续 high 步数门槛。
+ * @returns {{activeDomain: string|null, challengerDomain: string|null, challengerStreak: number, switched: boolean}} 新状态；switched 表示锁定域发生变化（含首次锁定）。
+ */
+export function transitionDomain(state, evaluation, confirmSteps) {
+	const active = typeof state.activeDomain === "string" && state.activeDomain !== "" ? state.activeDomain : null;
+	const topDomain = evaluation?.topDomain ?? null;
+	const gate = evaluation?.gate ?? "low";
+	const unchanged = { activeDomain: active, challengerDomain: null, challengerStreak: 0, switched: false };
+	if (topDomain === null) return unchanged;
+	if (active === null) {
+		if (gate !== "high") return unchanged;
+		return { activeDomain: topDomain, challengerDomain: null, challengerStreak: 0, switched: true };
+	}
+	if (gate !== "high" || topDomain === active) return unchanged;
+	const streak = state.challengerDomain === topDomain ? Math.max(0, Number(state.challengerStreak) || 0) + 1 : 1;
+	if (streak >= confirmSteps) {
+		return { activeDomain: topDomain, challengerDomain: null, challengerStreak: 0, switched: true };
+	}
+	return { activeDomain: active, challengerDomain: topDomain, challengerStreak: streak, switched: false };
+}
+
+/**
+ * 把一步 counts 累加进 domainScores，再用累计 domainScores 计算 gate 并推进锁定状态机。
+ * counts 参数只用于累加（本步命中）；门控与诊断里的 top/purity/margin 都是累计值。
+ * @param {object} state - 含 domainScores/activeDomain/domainGate/challengerDomain/challengerStreak 的状态对象。
+ * @param {Record<string, number>} counts - 本步 counts。
+ * @param {object} limits - 含两档门槛与 domainSwitchConfirmSteps 的配置。
+ * @returns {{evaluation: object, transition: object}} 按累计值算出的门控结果与状态迁移结果。
+ */
+export function applyDomainScore(state, counts, limits) {
+	if (state.domainScores === null || typeof state.domainScores !== "object") state.domainScores = {};
+	for (const [domain, count] of Object.entries(counts)) {
+		state.domainScores[domain] = (state.domainScores[domain] ?? 0) + count;
+	}
+	const evaluation = evaluateDomainGate(state.domainScores, limits);
+	const transition = transitionDomain(state, evaluation, limits.domainSwitchConfirmSteps);
+	state.domainGate = evaluation.gate;
+	state.activeDomain = transition.activeDomain;
+	state.challengerDomain = transition.challengerDomain;
+	state.challengerStreak = transition.challengerStreak;
+	return { evaluation, transition };
+}
+
+/**
+ * 从 score_project_domains 的 MCP 返回中取出 counts。
+ * 兼容 structuredContent 直接为 {counts, matched} 或包一层 {result:{counts, matched}}。
+ * 真实后端返回 dict 工具结果时只有 content 文本里的 JSON（没有 structuredContent），
+ * 故 structuredContent 缺失或无效时继续解析文本块中的 JSON。
+ * 结构缺失或计数非法时返回 null，由调用方按评分失败处理（fail-open）。
+ * @param {object|null} result - MCP 工具返回。
+ * @returns {Record<string, number>|null} 规范化后的 counts。
+ */
+export function extractDomainCounts(result) {
+	if (result && result.isError) return null;
+	const candidates = [];
+	const structured = structuredOf(result);
+	if (structured !== null && typeof structured === "object" && !Array.isArray(structured)) candidates.push(structured);
+	if (Array.isArray(result?.content)) {
+		for (const block of result.content) {
+			if (!block || block.type !== "text" || typeof block.text !== "string") continue;
+			try {
+				const parsed = JSON.parse(block.text);
+				if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) candidates.push(parsed);
+			} catch {
+				/* 非 JSON 文本块不参与 counts 解析 */
+			}
+		}
+	}
+	for (const candidate of candidates) {
+		const nested = candidate.result && typeof candidate.result === "object" && !Array.isArray(candidate.result)
+			? candidate.result.counts
+			: undefined;
+		const raw = candidate.counts !== undefined ? candidate.counts : nested;
+		if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+		const counts = {};
+		let valid = true;
+		for (const [domain, value] of Object.entries(raw)) {
+			if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+				valid = false;
+				break;
+			}
+			counts[domain] = value;
+		}
+		if (valid) return counts;
+	}
+	return null;
+}
+
+/**
+ * enforce 模式下发项目域过滤参数的唯一判定：必须已锁定项目域且最近一次评分有效。
+ * 无文本沿用上一次有效状态；off/log、未锁定、评分失败时都返回 null。
+ * @param {string} mode - domainWhitelistMode。
+ * @param {string|null} activeDomain - 锁定的项目域。
+ * @param {boolean} scored - 本步评分是否成功。
+ * @param {boolean} includeUnknown - include_unknown 配置值。
+ * @returns {{project_domain: string, include_unknown: boolean}|null}
+ */
+export function domainFilterArgs(mode, activeDomain, scored, includeUnknown) {
+	if (mode !== "enforce" || scored !== true) return null;
+	if (typeof activeDomain !== "string" || activeDomain === "") return null;
+	return { project_domain: activeDomain, include_unknown: includeUnknown === true };
+}
+
+/**
  * 把思考流文本切成句子。
  *
  * 切点：换行，或 `.!?。！？` 后紧跟空白/右引号/字符串末尾。
@@ -373,6 +541,17 @@ const VOLATILE_CONFIG_KEYS = [
 	"recallOnReasoning",
 	"verboseLog",
 	"diagFile",
+	"domainWhitelistMode",
+	"domainToolName",
+	"domainGateMinTop",
+	"domainGateMinPurity",
+	"domainGateMinMargin",
+	"domainMediumMinTop",
+	"domainMediumMinPurity",
+	"domainMediumMinMargin",
+	"domainSwitchConfirmSteps",
+	"domainIncludeUnknown",
+	"domainScoreMaxChars",
 ];
 
 function readConfigValue(value) {
@@ -409,6 +588,21 @@ function assertStartupConfig(config) {
 	checkNumber(errors, "maxQueryChars", values.maxQueryChars, { integer: true, min: 1 });
 	checkNumber(errors, "minQueryChars", values.minQueryChars, { integer: true, min: 0 });
 	checkNumber(errors, "timeoutMs", values.timeoutMs, { min: 1 });
+	if (!DOMAIN_WHITELIST_MODES.includes(values.domainWhitelistMode)) {
+		errors.push(`domainWhitelistMode must be one of ${DOMAIN_WHITELIST_MODES.join(", ")}`);
+	}
+	if (typeof values.domainToolName !== "string" || values.domainToolName.trim() === "") {
+		errors.push("domainToolName must be a non-empty string");
+	}
+	checkNumber(errors, "domainGateMinTop", values.domainGateMinTop, { integer: true, min: 0 });
+	checkNumber(errors, "domainGateMinPurity", values.domainGateMinPurity, { min: 0, max: 1 });
+	checkNumber(errors, "domainGateMinMargin", values.domainGateMinMargin, { min: 0, max: 1 });
+	checkNumber(errors, "domainMediumMinTop", values.domainMediumMinTop, { integer: true, min: 0 });
+	checkNumber(errors, "domainMediumMinPurity", values.domainMediumMinPurity, { min: 0, max: 1 });
+	checkNumber(errors, "domainMediumMinMargin", values.domainMediumMinMargin, { min: 0, max: 1 });
+	checkNumber(errors, "domainSwitchConfirmSteps", values.domainSwitchConfirmSteps, { integer: true, min: 1 });
+	checkBoolean(errors, "domainIncludeUnknown", values.domainIncludeUnknown);
+	checkNumber(errors, "domainScoreMaxChars", values.domainScoreMaxChars, { integer: true, min: 1 });
 	checkNumber(errors, "maxRecallChars", values.maxRecallChars, { integer: true, min: 1 });
 	checkNumber(errors, "maxEntityChars", values.maxEntityChars, { integer: true, min: 1 });
 	checkNumber(errors, "alwaysInjectMaxChars", values.alwaysInjectMaxChars, { integer: true, min: 1 });
@@ -860,14 +1054,28 @@ function applyInner(ctx, config, guard) {
 	 * 模型不可用时服务端返回 [{error, model_available:false}] 而不是空数组，
 	 * 这里必须识别，否则嵌入模型挂掉会被伪装成零召回。
 	 *
+	 * @param {object} state - 该 agent 的召回状态（读取 activeDomain / domainScored）。
 	 * @param {string} sentence - 一个思考句子。
 	 * @param {AbortSignal} signal - 取消信号（已融合超时）。
 	 * @returns {Promise<Array<{entity: string, type?: string, importance?: number, cosine?: number}>>} 命中行。
 	 */
-	const searchSentence = async (sentence, signal) => {
+	const searchSentence = async (state, sentence, signal) => {
+		// 过滤只在 enforce 且最近一次评分有效（无文本沿用）且已锁定项目域时下发；off/log 与评分失败都不传。
+		const filter = domainFilterArgs(
+			current().domainWhitelistMode,
+			state.activeDomain,
+			state.domainScored,
+			current().domainIncludeUnknown
+		);
 		const result = await callTool(
 			current().toolName,
-			{ query: sentence, top_k: current().topK, min_cosine: current().minCosine, with_diagnostics: true },
+			{
+				query: sentence,
+				top_k: current().topK,
+				min_cosine: current().minCosine,
+				with_diagnostics: true,
+				...(filter ?? {}),
+			},
 			signal
 		);
 		const structured = structuredOf(result);
@@ -919,6 +1127,19 @@ function applyInner(ctx, config, guard) {
 				injected: null,
 				/** 本 attempt 的取消控制器；新 attempt 开始时中止旧的。 */
 				abort: new AbortController(),
+				/** 项目域累计命中数：domain -> count（门控与诊断都用累计值）。 */
+				domainScores: {},
+				/** 当前锁定的项目域；null 表示未锁定，回退全库。 */
+				activeDomain: null,
+				/** 最近一次成功评分得到的档位：high / medium / low。 */
+				domainGate: "low",
+				/** 挑战者域与连续 high 步数（仅已锁定后使用）。 */
+				challengerDomain: null,
+				challengerStreak: 0,
+				/** 当前步累计的 reasoning-delta 文本，供下一步 pre-step 评分；与切句 buffer 分开。 */
+				domainText: "",
+				/** 最近一次评分是否有效：成功为 true，评分异常/返回非法为 false；无文本沿用上一次。 */
+				domainScored: false,
 			};
 			recall.set(key, state);
 		}
@@ -969,7 +1190,7 @@ function applyInner(ctx, config, guard) {
 				const probe = withTimeout(signal);
 				const startedAt = Date.now();
 				try {
-					const hits = await searchSentence(sentence, probe);
+					const hits = await searchSentence(state, sentence, probe);
 					diagRecord({
 						event: "search",
 						agent: state.agent?.id,
@@ -1156,6 +1377,97 @@ function applyInner(ctx, config, guard) {
 	};
 
 	/**
+	 * 对上一个完成步累计的思考文本做项目域评分，并推进锁定状态机。
+	 * 只有评分异常/返回非法才把 domainScored 置 false（跳过本步过滤）并记日志，绝不向外抛错；
+	 * 无文本或调用前已取消时保留上一次 domainScored，已锁定的 sticky 过滤继续生效。
+	 * 每次调用都会消费并清空 state.domainText，避免同一段文本被下一步重复评分。
+	 * @param {object} state - 该 agent 的召回状态。
+	 * @param {{turn: number, step: number, signal: AbortSignal}} context - 当前 pre-step 的轮次与取消信号。
+	 * @returns {Promise<void>}
+	 */
+	const scoreDomainStep = async (state, { turn, step, signal }) => {
+		const mode = current().domainWhitelistMode;
+		const rawText = typeof state.domainText === "string" ? state.domainText : "";
+		state.domainText = "";
+		if (mode === "off") return;
+		const base = {
+			event: "domain",
+			agent: state.agent?.id,
+			turn,
+			step,
+			mode,
+			counts: null,
+			top: null,
+			purity: null,
+			margin: null,
+			gate: state.domainGate,
+			activeDomain: state.activeDomain,
+			switched: false,
+			scored: false,
+			filtering: state.domainScored,
+		};
+		if (signal?.aborted) {
+			// 调用前取消不算评分失败：保留上一次过滤资格。
+			diagRecord({ ...base, skipped: "aborted" });
+			return;
+		}
+		if (rawText.trim() === "") {
+			// 首步或上一步没有思考文本：不调工具、不锁定、不改 domainScored；
+			// 已锁定且上一次评分有效时，本步继续按 sticky 域过滤。
+			diagRecord({ ...base, skipped: "no-text", filtering: state.domainScored });
+			return;
+		}
+		const maxChars = Math.max(1, Math.floor(current().domainScoreMaxChars));
+		const text = rawText.length > maxChars ? rawText.slice(0, maxChars) : rawText;
+		try {
+			const result = await callTool(current().domainToolName, { text }, withTimeout(signal));
+			const counts = extractDomainCounts(result);
+			if (counts === null) {
+				throw new Error(`tool "${current().domainToolName}" returned no valid counts`);
+			}
+			const limits = current();
+			const { evaluation, transition } = applyDomainScore(state, counts, limits);
+			state.domainScored = true;
+			diagRecord({
+				event: "domain",
+				agent: state.agent?.id,
+				turn,
+				step,
+				mode,
+				counts,
+				domainScores: { ...state.domainScores },
+				top: evaluation.topDomain,
+				topCount: evaluation.top,
+				second: evaluation.second,
+				total: evaluation.total,
+				purity: evaluation.purity,
+				margin: evaluation.margin,
+				gate: evaluation.gate,
+				activeDomain: state.activeDomain,
+				challengerDomain: state.challengerDomain,
+				challengerStreak: state.challengerStreak,
+				switched: transition.switched,
+				scored: true,
+				filtering: true,
+			});
+			if (transition.switched) {
+				diag(`domain ${mode}: activeDomain -> ${state.activeDomain} (gate ${evaluation.gate}, top ${evaluation.topDomain} ${evaluation.top}/${evaluation.total})`);
+			}
+		} catch (error) {
+			// 评分失败 fail-open：保留 activeDomain，但本步 searchSentence 不下发过滤参数。
+			state.domainScored = false;
+			ctx.logger.warn(`memory-search: domain score failed, skipping domain filter on this step: ${String(error)}`);
+			diagRecord({
+				...base,
+				gate: state.domainGate,
+				activeDomain: state.activeDomain,
+				filtering: false,
+				error: clip(String(error), 300),
+			});
+		}
+	};
+
+	/**
 	 * 监听思考流，切句后逐句检索。
 	 *
 	 * emit 是同步 fire-and-forget：监听器不能 await，异步检索挂在自己的
@@ -1164,14 +1476,16 @@ function applyInner(ctx, config, guard) {
 	 */
 	ctx.on("agent/assistant-stream", ({ agent, frame }) => {
 		try {
-			if (!current().recallOnReasoning) return;
+			const trackDomain = current().domainWhitelistMode !== "off";
+			if (!current().recallOnReasoning && !trackDomain) return;
 			if (!current().injectIntoSubagents && isSubagent(agent)) return;
 			if (isMemoryDisabled(agent)) return;
 			const state = recallStateOf(agent);
 			if (frame.type === "start") {
-				// 新 attempt：清空缓冲区（重试不串味），中止上一轮在飞检索，
-				// 但保留已注入的实体去重表。
+				// 新 attempt：清空切句缓冲区与域评分文本（重试不串味），中止上一轮
+				// 在飞检索，但保留已注入的实体去重表与已锁定的项目域。
 				state.buffer = "";
+				state.domainText = "";
 				state.attemptId = frame.attemptId;
 				state.turn = frame.turn;
 				state.step = frame.step;
@@ -1184,6 +1498,9 @@ function applyInner(ctx, config, guard) {
 			if (frame.attemptId !== state.attemptId) return;
 			const chunk = frame.chunk;
 			if (!chunk || chunk.type !== "reasoning-delta" || typeof chunk.text !== "string") return;
+			// 域评分文本单独累计：即使 recallOnReasoning 关闭，log/enforce 仍可评分。
+			if (trackDomain) state.domainText += chunk.text;
+			if (!current().recallOnReasoning) return;
 			state.buffer += chunk.text;
 			const { sentences, rest } = splitSentences(state.buffer, current().sentenceMinChars, current().sentenceMaxChars);
 			state.buffer = rest;
@@ -1239,9 +1556,12 @@ function applyInner(ctx, config, guard) {
 			// 影响本轮对话推进。任何未预期异常一律降级为「本轮不注入」。
 			const decision = await next();
 			try {
-				// 先提交上一步思考流攒下的召回结果。这个位置在 systemPrompt.assemble()
-				// 之后、step() 的 refreshContext() 之前，provider 能读到新文本。
-				if (current().recallOnReasoning && !(!current().injectIntoSubagents && isSubagent(agent)) && !isMemoryDisabled(agent)) {
+				// 先对上一个完成步的思考文本做项目域评分，再提交上一步攒下的召回结果。
+				// 这个位置在 systemPrompt.assemble() 之后、step() 的 refreshContext()
+				// 之前，provider 能读到新文本，本步的域过滤状态也已就绪。
+				const domainMode = current().domainWhitelistMode;
+				const enrolled = !(!current().injectIntoSubagents && isSubagent(agent)) && !isMemoryDisabled(agent);
+				if (enrolled && (current().recallOnReasoning || domainMode !== "off")) {
 					const state = recall.get(agent?.id);
 					if (state !== undefined) {
 						// 轮号以本轮 pre-step 为准：思考流帧带的是它自己那一步的编号，
@@ -1260,9 +1580,18 @@ function applyInner(ctx, config, guard) {
 								if (turn - seenTurn >= current().dedupeTurns) state.seen.delete(entityName);
 							}
 						}
-						await commitRecall(state, withTimeout(signal));
-						state.pool.clear();
-						state.votes.clear();
+						if (domainMode !== "off") {
+							await scoreDomainStep(state, { turn, step, signal });
+						} else {
+							// off 模式不评分，清掉可能残留的文本与本步过滤资格。
+							state.domainText = "";
+							state.domainScored = false;
+						}
+						if (current().recallOnReasoning) {
+							await commitRecall(state, withTimeout(signal));
+							state.pool.clear();
+							state.votes.clear();
+						}
 					}
 				}
 				return await injectForStep({ agent, turn, step, signal }, decision);

@@ -18,13 +18,15 @@ from .recall import invalidate_vectors
 # 这样 version 1 是初始版本，回滚到 version N 得到的是第 N 次改动前的样子。
 
 _HISTORY_COLS = (
-    "type, content, summary, keywords, relations, properties, importance, pinned, is_root, "
-    "stale_check, stale_marked_at, verified_until, created_at, updated_at"
+    "type, content, summary, keywords, match_keywords, scope, project_domain, relations, "
+    "properties, importance, pinned, is_root, stale_check, stale_marked_at, verified_until, "
+    "created_at, updated_at"
 )
 
 _HISTORY_TEXT_FIELDS = (
-    "type", "content", "summary", "keywords", "relations", "properties", "importance", "pinned",
-    "is_root", "stale_check", "stale_marked_at", "verified_until", "created_at", "updated_at",
+    "type", "content", "summary", "keywords", "match_keywords", "scope", "project_domain",
+    "relations", "properties", "importance", "pinned", "is_root", "stale_check",
+    "stale_marked_at", "verified_until", "created_at", "updated_at",
 )
 
 
@@ -72,6 +74,7 @@ async def list_entity_history(name: str, limit: int | None = None) -> list[dict]
     cap = min(limit or keep, 100)
     cur = await db.execute(
         "SELECT id, name, version, changed_at, change_kind, change_note, type, "
+        "match_keywords, scope, project_domain, "
         "LENGTH(content) AS content_len, content, importance, pinned, is_root, "
         "created_at, updated_at "
         "FROM entity_history WHERE name=? ORDER BY version DESC LIMIT ?",
@@ -94,6 +97,9 @@ async def list_entity_history(name: str, limit: int | None = None) -> list[dict]
             "is_root": bool(r["is_root"]),
             "created_at": r["created_at"],
             "updated_at": r["updated_at"],
+            "match_keywords": json.loads(r["match_keywords"] or "[]"),
+            "scope": r["scope"] or "unknown",
+            "project_domain": r["project_domain"],
         })
     return items
 
@@ -123,6 +129,7 @@ async def get_entity_history_version(name: str, version: int) -> dict | None:
     item["relations"] = json.loads(item["relations"] or "[]")
     item["properties"] = json.loads(item["properties"] or "{}")
     item["keywords"] = json.loads(item["keywords"] or "[]")
+    item["match_keywords"] = json.loads(item["match_keywords"] or "[]")
     item["pinned"] = bool(item["pinned"])
     item["is_root"] = bool(item["is_root"])
     return item
@@ -155,7 +162,7 @@ def _diff_entity(current: dict | None, snapshot: dict) -> dict:
             if now_val != old_val:
                 changes.append({"field": field, "current": now_val, "target": old_val})
             continue
-        if field in ("relations", "properties", "keywords"):
+        if field in ("relations", "properties", "keywords", "match_keywords"):
             # 三者都是 JSON 列，不解析就会因为「字符串 vs 对象」恒不相等而虚报改动
             fallback = {} if field == "properties" else []
             if _norm_json(now_val, fallback) != _norm_json(old_val, fallback):
@@ -323,12 +330,15 @@ async def rollback_entity(name: str, version: int, dry_run: bool = True,
 
         await db.execute(
             "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
-            "relations=?, properties=?, "
+            "match_keywords=?, scope=?, project_domain=?, relations=?, properties=?, "
             "importance=?, pinned=?, is_root=?, stale_marked_at=?, verified_until=?, "
             "updated_at=? WHERE name=?",
             (
                 snapshot["type"], snapshot["content"], snapshot["summary"] or "",
                 json.dumps(snapshot["keywords"], ensure_ascii=False),
+                json.dumps(snapshot["match_keywords"] or [], ensure_ascii=False),
+                snapshot["scope"] or "unknown",
+                snapshot["project_domain"],
                 json.dumps(snapshot["relations"], ensure_ascii=False),
                 json.dumps(snapshot["properties"], ensure_ascii=False),
                 snapshot["importance"], int(snapshot["pinned"]),
@@ -482,6 +492,9 @@ async def upsert_entity(
     summary: str | None = None,
     keywords: list | None = None,
     stale_check: bool | None = None,
+    match_keywords: list | None = None,
+    scope: str | None = None,
+    project_domain: str | None = None,
 ):
     """创建或更新实体。支持 content/relations 新字段，自动维护关系索引。
 
@@ -491,6 +504,10 @@ async def upsert_entity(
     relations 与 props 同样是 None 表示不改，空列表/空字典才表示清空——
     否则重放同一节点会把已有关联与属性一起抹掉（MCP 的 GraphNode 默认给的是
     空列表与空字典，调用方没写这两个字段时也是这样传进来的）。
+
+    match_keywords 与 keywords 同语义：None 表示不改，空列表表示清空。
+    scope / project_domain：None 表示保留旧值（新实体为 unknown / NULL）；
+    scope 一旦显式给出就以它为准，非 project 范围的 project_domain 落 NULL。
     """
     db = await _connect()
     now = now_ts()
@@ -502,7 +519,8 @@ async def upsert_entity(
 
     # 检查是否存在——决定 created_at
     cur = await db.execute(
-        "SELECT type, content, summary, keywords, relations, properties, is_root, stale_check "
+        "SELECT type, content, summary, keywords, match_keywords, scope, project_domain, "
+        "relations, properties, is_root, stale_check "
         "FROM entities WHERE name=?", (name,)
     )
     row = await cur.fetchone()
@@ -520,6 +538,23 @@ async def upsert_entity(
             json.dumps(keywords, ensure_ascii=False) if keywords is not None
             else (row["keywords"] or "[]")
         )
+        match_keywords_json = (
+            json.dumps(match_keywords, ensure_ascii=False) if match_keywords is not None
+            else (row["match_keywords"] or "[]")
+        )
+        # scope 给出时 project_domain 以本次调用为准（None 即清空）；
+        # 只给 project_domain 时保留旧 scope。非 project 范围一律不带 domain。
+        if scope is not None:
+            effective_scope = scope
+            effective_domain = (project_domain or None) if scope == "project" else None
+        else:
+            effective_scope = row["scope"] or "unknown"
+            if project_domain is None:
+                effective_domain = row["project_domain"]
+            else:
+                effective_domain = project_domain or None
+            if effective_scope != "project":
+                effective_domain = None
         # relations / properties 没传就沿用库里的，传空才表示显式清空
         effective_relations = (
             relations_json if relations_json is not None else (row["relations"] or "[]")
@@ -535,6 +570,9 @@ async def upsert_entity(
             and (content or "") == (row["content"] or "")
             and (new_summary or "") == (row["summary"] or "")
             and _same_json(keywords_json, row["keywords"], [])
+            and _same_json(match_keywords_json, row["match_keywords"], [])
+            and effective_scope == (row["scope"] or "unknown")
+            and (effective_domain or None) == (row["project_domain"] or None)
             and _same_json(effective_relations, row["relations"], [])
             and _same_json(effective_props, row["properties"], {})
             and int(is_root) == int(row["is_root"] or 0)
@@ -546,22 +584,31 @@ async def upsert_entity(
             int(stale_check) if stale_check is not None else int(row["stale_check"])
         )
         await db.execute(
-            "UPDATE entities SET type=?, content=?, summary=?, keywords=?, "
-            "relations=?, properties=?, is_root=?, stale_check=?, updated_at=? WHERE name=?",
-            (etype, content, new_summary, keywords_json, effective_relations,
+            "UPDATE entities SET type=?, content=?, summary=?, keywords=?, match_keywords=?, "
+            "scope=?, project_domain=?, relations=?, properties=?, is_root=?, stale_check=?, "
+            "updated_at=? WHERE name=?",
+            (etype, content, new_summary, keywords_json, match_keywords_json,
+             effective_scope, effective_domain, effective_relations,
              effective_props, int(is_root), effective_stale_check, now, name),
         )
     else:
         keywords_json = json.dumps(keywords or [], ensure_ascii=False)
+        match_keywords_json = json.dumps(match_keywords or [], ensure_ascii=False)
+        effective_scope = scope or "unknown"
+        effective_domain = (
+            (project_domain or None) if effective_scope == "project" else None
+        )
         # 新建实体没给 summary 就取正文首段：不让新记忆以空摘要落库，
         # 否则它会以旧口径（正文前 400 字）参与编码，与同批实体口径不一致。
         new_summary = summary if summary is not None else first_paragraph(content)
         effective_stale_check = 1 if stale_check is None else int(stale_check)
         await db.execute(
-            "INSERT INTO entities (name, type, content, summary, keywords, relations, "
-            "properties, is_root, stale_check, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, etype, content, new_summary, keywords_json,
+            "INSERT INTO entities (name, type, content, summary, keywords, match_keywords, "
+            "scope, project_domain, relations, properties, is_root, stale_check, "
+            "created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, etype, content, new_summary, keywords_json, match_keywords_json,
+             effective_scope, effective_domain,
              relations_json if relations_json is not None else "[]",
              props_json if props_json is not None else "{}",
              int(is_root), effective_stale_check, now, now),
@@ -642,10 +689,18 @@ async def update_entity(
     new_is_root: bool | None = None,
     new_summary: str | None = None,
     new_keywords: list | None = None,
+    new_match_keywords: list | None = None,
+    new_scope: str | None = None,
+    new_project_domain: str | None = None,
 ) -> bool:
     """更新实体字段。传 None 的字段保留原值。支持重命名（new_name）。
     重命名时自动更新 relation_index / entities.relations / facts.about_entities /
-    conversation_mentions。返回是否找到并更新。"""
+    conversation_mentions。返回是否找到并更新。
+
+    new_match_keywords 与 new_keywords 同为 None 保留旧值、空列表清空。
+    new_scope 给出时以它为准，new_project_domain 的 None 表示清空；
+    只给 new_project_domain 时保留旧 scope（空串表示清空 domain）。
+    非 project 范围的 project_domain 一律落 NULL，与写入校验的不变量一致。"""
     db = await _connect()
     cur = await db.execute("SELECT * FROM entities WHERE name=?", (name,))
     row = await cur.fetchone()
@@ -665,6 +720,24 @@ async def update_entity(
         if new_keywords is not None
         else (row["keywords"] or "[]")
     )
+    match_keywords_json = (
+        json.dumps(new_match_keywords, ensure_ascii=False)
+        if new_match_keywords is not None
+        else (row["match_keywords"] or "[]")
+    )
+    if new_scope is not None:
+        scope_val = new_scope
+        domain_val = (new_project_domain or None) if new_scope == "project" else None
+    else:
+        scope_val = row["scope"] or "unknown"
+        if new_project_domain is None:
+            domain_val = row["project_domain"]
+        elif new_project_domain == "":
+            domain_val = None
+        else:
+            domain_val = new_project_domain
+        if scope_val != "project":
+            domain_val = None
     props = json.dumps(new_props) if new_props is not None else row["properties"]
     relations_json = (
         json.dumps(await _with_relation_ids(db, new_relations), ensure_ascii=False)
@@ -697,6 +770,9 @@ async def update_entity(
             "content": content,
             "summary": summary,
             "keywords": keywords_json,
+            "match_keywords": match_keywords_json,
+            "scope": scope_val,
+            "project_domain": domain_val,
             "relations": relations_json,
             "properties": props,
             "is_root": int(new_is_root) if new_is_root is not None else row["is_root"],
@@ -722,6 +798,9 @@ async def update_entity(
         or (content or "") != (row["content"] or "")
         or (summary or "") != (row["summary"] or "")
         or (keywords_json or "[]") != (row["keywords"] or "[]")
+        or not _same_json(match_keywords_json, row["match_keywords"], [])
+        or scope_val != (row["scope"] or "unknown")
+        or (domain_val or None) != (row["project_domain"] or None)
         or (relations_json or "[]") != (row["relations"] or "[]")
         or (props or "{}") != (row["properties"] or "{}")
         or int(is_root) != int(row["is_root"] or 0)
@@ -729,9 +808,11 @@ async def update_entity(
     if changed:
         await _snapshot_entity(db, name, "update", "就地修改")
     await db.execute(
-        "UPDATE entities SET type=?, content=?, summary=?, keywords=?, relations=?, "
-        "properties=?, is_root=?, updated_at=? WHERE name=?",
-        (etype, content, summary, keywords_json, relations_json, props, is_root, now, name),
+        "UPDATE entities SET type=?, content=?, summary=?, keywords=?, match_keywords=?, "
+        "scope=?, project_domain=?, relations=?, properties=?, is_root=?, updated_at=? "
+        "WHERE name=?",
+        (etype, content, summary, keywords_json, match_keywords_json, scope_val, domain_val,
+         relations_json, props, is_root, now, name),
     )
     await db.commit()
 
@@ -819,6 +900,9 @@ def _row_to_detail(row) -> dict:
         "content": row["content"] or "",
         "summary": row["summary"] or "",
         "keywords": json.loads(row["keywords"] or "[]"),
+        "match_keywords": json.loads(row["match_keywords"] or "[]"),
+        "scope": row["scope"] or "unknown",
+        "project_domain": row["project_domain"],
         "relations": json.loads(row["relations"] or "[]"),
         "properties": json.loads(row["properties"] or "{}"),
         "importance": row["importance"],
@@ -837,7 +921,8 @@ def _row_to_detail(row) -> dict:
 
 
 _DETAIL_COLS = (
-    "name, type, content, summary, keywords, relations, properties, importance, "
+    "name, type, content, summary, keywords, match_keywords, scope, project_domain, "
+    "relations, properties, importance, "
     "pinned, is_root, stale_check, created_at, updated_at, deprecated_at, "
     "stale_marked_at, verified_until"
 )
@@ -888,7 +973,8 @@ async def list_entities_paged(
     total = (await cur.fetchone())["c"]
 
     cols = _DETAIL_COLS if include_content else (
-        "name, type, importance, pinned, is_root, stale_check, created_at, updated_at, "
+        "name, type, importance, pinned, is_root, stale_check, "
+        "match_keywords, scope, project_domain, created_at, updated_at, "
         "deprecated_at, stale_marked_at, verified_until"
     )
     cur = await db.execute(
@@ -905,6 +991,9 @@ async def list_entities_paged(
             "pinned": bool(row["pinned"]),
             "is_root": bool(row["is_root"]),
             "stale_check": bool(row["stale_check"]),
+            "match_keywords": json.loads(row["match_keywords"] or "[]"),
+            "scope": row["scope"] or "unknown",
+            "project_domain": row["project_domain"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "deprecated_at": row["deprecated_at"],

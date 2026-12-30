@@ -1,11 +1,16 @@
 # 知识图谱业务编排层：协调检索、CRUD 操作，返回原始数据
 from . import graph
+from .config import settings
 
 # keywords 的受控上限。自由文本的关键词会重演关系类型碎片化（现存 230+ 种写法），
 # 所以写入时就卡死条数与单条长度，超了报错而不是静默截断——截断会让写入方
 # 以为写成功了，实际别名丢了，检索自然搜不到。
 KEYWORDS_MAX_COUNT = 8
 KEYWORDS_MAX_CHARS = 24
+
+# 实体适用范围的三档取值；match_keywords 的条数/长度上限与受控项目域读配置，
+# 不在代码里写死。
+SCOPE_VALUES = ("general", "project", "unknown")
 
 
 def _check_keywords(keywords) -> list[str] | None:
@@ -33,20 +38,124 @@ def _check_keywords(keywords) -> list[str] | None:
     return cleaned
 
 
+def _check_match_keywords(match_keywords) -> list[str] | None:
+    """校验并归一化 match_keywords（项目域计分用的匹配词）。
+
+    None 表示调用方没给该字段；超条数/超长/不足下限/非字符串一律报错，
+    不静默截断或丢弃，否则写入方以为写成功了、实际匹配词没落库。
+    """
+    if match_keywords is None:
+        return None
+    if not isinstance(match_keywords, (list, tuple)):
+        raise ValueError("match_keywords 必须是字符串数组")
+    max_count = settings.match_keywords_max_count
+    max_chars = settings.match_keywords_max_chars
+    min_chars = settings.match_keywords_min_chars
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in match_keywords:
+        if not isinstance(item, str):
+            raise ValueError(
+                f"match_keywords 的每一项都必须是字符串（收到 {type(item).__name__}）"
+            )
+        text = item.strip()
+        if not text:
+            continue
+        if len(text) < min_chars:
+            raise ValueError(
+                f"匹配关键词「{text}」不足 {min_chars} 个字；"
+                f"过短的词容易误命中，换更完整的说法或删掉这一项"
+            )
+        if len(text) > max_chars:
+            raise ValueError(
+                f"匹配关键词「{text}」超过 {max_chars} 字上限；"
+                f"匹配词是短词不是句子，换更短的说法或写进正文"
+            )
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(text)
+    if len(cleaned) > max_count:
+        raise ValueError(
+            f"匹配关键词最多 {max_count} 个（给了 {len(cleaned)} 个）；"
+            f"多出来的词请写进正文，匹配词过多会让该实体在无关文本里也命中"
+        )
+    return cleaned
+
+
+def _controlled_domains() -> list[str]:
+    """受控项目域列表（配置解析后统一小写）。"""
+    return [d.strip().lower() for d in settings.project_domains_list if d.strip()]
+
+
+def _resolve_scope_fields(scope, project_domain, existing: dict | None) -> tuple[str, str | None]:
+    """合并并校验 scope / project_domain，返回可直接落库的 (scope, project_domain)。
+
+    传 None 表示没给、保留旧值（新实体取默认 unknown / NULL）。不变量：
+    scope=project 必须有受控列表内的 project_domain；general/unknown 必须为空。
+    从 project 改成 general/unknown 而没显式给 domain 时，旧 domain 随 scope 清空。
+    """
+    if scope is not None:
+        if not isinstance(scope, str) or scope not in SCOPE_VALUES:
+            raise ValueError(
+                f"scope 只能是 general / project / unknown（收到 {scope!r}）"
+            )
+    old_scope = (existing or {}).get("scope") or "unknown"
+    old_domain = (existing or {}).get("project_domain")
+    eff_scope = scope if scope is not None else old_scope
+    if project_domain is None:
+        eff_domain = old_domain
+    elif not isinstance(project_domain, str):
+        raise ValueError("project_domain 必须是字符串")
+    else:
+        eff_domain = project_domain.strip().lower() or None
+    domains = _controlled_domains()
+    if eff_scope == "project":
+        if not eff_domain:
+            raise ValueError("scope=project 时必须同时给出 project_domain")
+        if eff_domain not in domains:
+            raise ValueError(
+                f"project_domain「{eff_domain}」不在受控项目域里；可选：{', '.join(domains)}"
+            )
+    elif eff_domain is not None:
+        if project_domain is not None:
+            raise ValueError(
+                f"scope={eff_scope} 时 project_domain 必须为空（收到「{eff_domain}」）"
+            )
+        eff_domain = None
+    return eff_scope, eff_domain
+
+
 async def semantic_search(
     query: str,
     top_k: int = 10,
     min_cosine: float = 0.0,
     with_diagnostics: bool = True,
+    project_domain: str | None = None,
+    include_unknown: bool = True,
 ) -> list[dict]:
     """语义检索：把用户原始文本交给嵌入模型，返回全库余弦降序结果。
 
     默认不设阈值、不截断，便于查看完整排序；min_cosine 传 0.45/0.52/0.60
     可复现线上注入通道的三个档位。
+    project_domain 给出时按实体 scope 过滤（在 top_k 截断之前完成）：
+    保留 general、include_unknown=true 时的 unknown、以及项目域匹配的 project。
     """
     return await graph.semantic_search(
-        query, top_k=top_k, min_cosine=min_cosine, with_diagnostics=with_diagnostics
+        query, top_k=top_k, min_cosine=min_cosine, with_diagnostics=with_diagnostics,
+        project_domain=project_domain, include_unknown=include_unknown,
     )
+
+
+async def score_project_domains(text: str) -> dict:
+    """按实体 match_keywords 给文本按受控项目域计分。
+
+    返回 {"counts": {全部受控域: 命中关键词数}, "matched": {全部受控域: [命中关键词]}}。
+    只扫描 scope=project 且带 project_domain 的活跃实体；同一关键词出现在多个项目域
+    视为歧义不参与计分；ASCII/标识符按词边界、中文按子串，大小写不敏感。
+    """
+    return await graph.score_project_domains(text)
 
 
 async def list_pinned() -> list[dict]:
@@ -235,6 +344,10 @@ async def save(
     已有实体保留原摘要（人工调过的摘要不会被重写正文冲掉，代价是正文大改后
     摘要可能滞后，需要显式传 summary 或走 update_memory 更新）。
     正文（content）只做命中后的阅读原料，不参与向量编码。
+
+    节点可带 match_keywords / scope / project_domain：条数、长度、取值与
+    scope 和 project_domain 的搭配在这里校验；不传（None）的字段保留旧值，
+    新实体默认 match_keywords=[]、scope=unknown、project_domain=NULL。
     """
     for node in nodes:
         name = node["name"]
@@ -244,6 +357,12 @@ async def save(
         rels = node.get("relations", None)
         props = node.get("properties", None)
         keywords = _check_keywords(node.get("keywords"))
+        match_keywords = _check_match_keywords(node.get("match_keywords"))
+        scope = node.get("scope")
+        project_domain = node.get("project_domain")
+        if scope is not None or project_domain is not None:
+            existing = await graph.get_entity_detail(name)
+            scope, project_domain = _resolve_scope_fields(scope, project_domain, existing)
         node_is_root = node.get("is_root", is_root)
         effective_root = bool(node_is_root) if node_is_root is not None else False
         # 节点级 importance 优先于顶层统一值：一次 save 里给不同实体定不同重要度是
@@ -256,6 +375,7 @@ async def save(
             name, ntype, content=content, relations=rels, props=props,
             is_root=effective_root, summary=summary, keywords=keywords,
             stale_check=node.get("stale_check"),
+            match_keywords=match_keywords, scope=scope, project_domain=project_domain,
         )
         if effective_root:
             await graph.set_root(name, True)
@@ -479,6 +599,8 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
     - properties 默认按键合并，要整体覆盖用 replace_properties，删键用 remove_property_keys
     - relations 保持全量替换语义，追加与删除分别走 add_relations / remove_relations
     - content 整体替换，只改其中一段走 content_replace（精确子串，必须唯一命中）
+    - match_keywords / scope / project_domain 传什么改什么，不传保留旧值；
+      scope=project 必须有受控 project_domain，general/unknown 必须为空
     """
     full_content = updates.get("content")
     content_replace = updates.get("content_replace")
@@ -488,6 +610,9 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
     full_rels = updates.get("relations")
     add_rels = updates.get("add_relations")
     drop_rels = updates.get("remove_relations")
+    match_keywords = _check_match_keywords(updates.get("match_keywords"))
+    scope = updates.get("scope")
+    project_domain = updates.get("project_domain")
 
     if content_replace is not None and full_content is not None:
         raise ValueError("content 与 content_replace 不能同时给：前者整体覆盖，后者只改一处")
@@ -506,6 +631,8 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
         or drop_rels is not None
         or prop_patch is not None
         or prop_drops is not None
+        or scope is not None
+        or project_domain is not None
     )
     current = None
     if needs_current:
@@ -517,6 +644,15 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
     new_content = full_content
     new_props = replace_props
     new_relations = full_rels
+
+    if scope is not None or project_domain is not None:
+        scope, project_domain = _resolve_scope_fields(scope, project_domain, current)
+        if scope != (current.get("scope") or "unknown"):
+            notes.append(f"适用范围→{scope}")
+        if project_domain != current.get("project_domain"):
+            notes.append(f"项目域→{project_domain or '无'}")
+    if match_keywords is not None:
+        notes.append(f"匹配关键词 {len(match_keywords)} 个")
 
     if replace_props is not None:
         if not isinstance(replace_props, dict):
@@ -575,6 +711,9 @@ async def _update_entity_fields(target: str, updates: dict) -> str:
         new_relations=new_relations,
         new_summary=updates.get("summary"),
         new_keywords=keywords,
+        new_match_keywords=match_keywords,
+        new_scope=scope,
+        new_project_domain=project_domain,
     )
     if not ok:
         return f"未找到实体「{target}」"
@@ -749,6 +888,8 @@ async def get_history_version(name: str, version: int) -> str:
         f"importance: {snap['importance']}　pinned: {snap['pinned']}　is_root: {snap['is_root']}",
         f"created_at: {snap['created_at']}　updated_at: {snap['updated_at']}",
         f"stale_marked_at: {snap['stale_marked_at']}　verified_until: {snap['verified_until']}",
+        f"scope: {snap['scope']}　project_domain: {snap['project_domain']}",
+        f"match_keywords: {snap['match_keywords']}",
         f"relations（{len(rels)} 条）:",
     ]
     id_to_name = await graph.relation_name_map()
@@ -789,7 +930,7 @@ async def rollback(name: str, version: int, dry_run: bool = True,
     lines = [head, f"会改动 {len(changes)} 个字段："]
     for c in changes:
         field = c["field"]
-        if field in ("content", "relations", "properties"):
+        if field in ("content", "relations", "properties", "match_keywords"):
             lines.append(
                 f"- {field}：{c.get('current_len', 0)} 字 → {c.get('target_len', 0)} 字"
             )

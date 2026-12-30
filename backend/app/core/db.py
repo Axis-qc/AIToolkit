@@ -123,6 +123,9 @@ async def _ensure_history_stale_check(db):
             content TEXT DEFAULT '',
             summary TEXT DEFAULT '',
             keywords TEXT DEFAULT '[]',
+            match_keywords TEXT NOT NULL DEFAULT '[]',
+            scope TEXT NOT NULL DEFAULT 'unknown',
+            project_domain TEXT DEFAULT NULL,
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER DEFAULT 1,
@@ -184,6 +187,9 @@ async def _ensure_entity_id(db):
             content TEXT DEFAULT '',
             summary TEXT DEFAULT '',
             keywords TEXT DEFAULT '[]',
+            match_keywords TEXT NOT NULL DEFAULT '[]',
+            scope TEXT NOT NULL DEFAULT 'unknown',
+            project_domain TEXT DEFAULT NULL,
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER NOT NULL DEFAULT 1,
@@ -216,6 +222,9 @@ async def init_db():
             content TEXT DEFAULT '',
             summary TEXT DEFAULT '',
             keywords TEXT DEFAULT '[]',
+            match_keywords TEXT NOT NULL DEFAULT '[]',
+            scope TEXT NOT NULL DEFAULT 'unknown',
+            project_domain TEXT DEFAULT NULL,
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER NOT NULL DEFAULT 1,
@@ -274,6 +283,9 @@ async def init_db():
             content TEXT DEFAULT '',
             summary TEXT DEFAULT '',
             keywords TEXT DEFAULT '[]',
+            match_keywords TEXT NOT NULL DEFAULT '[]',
+            scope TEXT NOT NULL DEFAULT 'unknown',
+            project_domain TEXT DEFAULT NULL,
             relations TEXT DEFAULT '[]',
             properties TEXT DEFAULT '{}',
             importance INTEGER DEFAULT 1,
@@ -374,8 +386,30 @@ async def init_db():
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         except Exception:
             pass
+    # ── 实体匹配关键词 / 适用范围 / 项目域（幂等补列）──
+    # entities 与 entity_history 同步加三列，历史快照/回滚才能带上。
+    for table in ("entities", "entity_history"):
+        for col, decl in (
+            ("match_keywords", "TEXT NOT NULL DEFAULT '[]'"),
+            ("scope", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("project_domain", "TEXT DEFAULT NULL"),
+        ):
+            try:
+                await db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            except Exception:
+                pass
     await _ensure_history_stale_check(db)
     await _ensure_entity_id(db)
+    # 项目域计分索引：让只扫 scope='project' 的签名查询与索引重建走覆盖索引，
+    # 不必每次调用都全表扫描 entities。
+    try:
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entities_domain
+            ON entities(scope, project_domain, updated_at, match_keywords)
+            WHERE deprecated_at IS NULL
+        """)
+    except Exception:
+        pass
     try:
         await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_entities_stale ON entities(stale_marked_at)
@@ -456,7 +490,8 @@ async def cleanup_expired():
 
     # 实体：先入墓再删
     cur = await db.execute(
-        "SELECT name, type, content, summary, keywords, relations, properties, "
+        "SELECT name, type, content, summary, keywords, match_keywords, scope, project_domain, "
+        "relations, properties, "
         "importance, pinned, is_root, created_at, updated_at, deprecated_at FROM entities "
         "WHERE deprecated_at IS NOT NULL AND deprecated_at <= ?",
         (deadline,),
@@ -465,6 +500,9 @@ async def cleanup_expired():
         detail = {
             "summary": row["summary"] or "",
             "keywords": row["keywords"] or "[]",
+            "match_keywords": row["match_keywords"] or "[]",
+            "scope": row["scope"] or "unknown",
+            "project_domain": row["project_domain"],
             "relations": row["relations"] or "[]",
             "properties": row["properties"] or "{}",
             "importance": row["importance"],

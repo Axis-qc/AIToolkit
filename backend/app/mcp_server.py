@@ -187,6 +187,30 @@ class GraphNode(BaseModel):
             "从正文抄词没有增量，那本来就在摘要里。"
         ),
     )
+    match_keywords: list[str] | None = Field(
+        default=None,
+        description=(
+            "项目域匹配关键词（字符串数组，最多 16 个、每个 2-48 字），只给 "
+            "score_project_domains 当匹配素材，不进向量指纹、不触发向量重算。"
+            "不传（None）保留旧值，传空数组清空。"
+        ),
+    )
+    scope: str | None = Field(
+        default=None,
+        description=(
+            "适用范围：general / project / unknown。不传时新实体为 unknown、"
+            "已有实体保留旧值。scope=project 必须同时给受控的 project_domain；"
+            "general/unknown 时 project_domain 必须为空（从 project 改走时会自动清掉旧域）。"
+        ),
+    )
+    project_domain: str | None = Field(
+        default=None,
+        description=(
+            "项目域，必须是受控列表内的值（默认 stellaris/staraxis/qqbot/"
+            "dsh_aitoolkit/blender/mc/starsector，可在 .env 的 project_domains 配）。"
+            "只在 scope=project 时允许非空；不传保留旧值。"
+        ),
+    )
     relations: list[dict] | None = Field(
         default=None,
         description=(
@@ -232,8 +256,9 @@ class GraphFact(BaseModel):
     name="get_entity",
     description=(
         "精准匹配读取单个实体的完整字段（name/type/content/summary/keywords/relations/"
-        "properties/importance/pinned/is_root/stale_check/created_at/updated_at/deprecated_at/"
-        "stale）。stale 只在实体参与过时检查且已超过阈值时出现，未超阈值不带该键。"
+        "match_keywords/scope/project_domain/properties/importance/pinned/is_root/"
+        "stale_check/created_at/updated_at/deprecated_at/stale）。"
+        "stale 只在实体参与过时检查且已超过阈值时出现，未超阈值不带该键。"
         "未找到返回 null。"
     )
 )
@@ -259,6 +284,10 @@ async def get_entity(
         "模型不可用时返回带 model_available=false 的错误项，不返回空数组。"
         "每条命中若参与过时检查且超过阈值，会额外带 stale 字段"
         "（level/age_days/reference_field/reference_value）；未超阈值不带该键。"
+        "传 project_domain 时按实体适用范围过滤：只保留 scope=general、"
+        "include_unknown=true 时的 scope=unknown、以及 scope=project 且 project_domain "
+        "匹配的实体；过滤在 top_k 截断之前完成，vector_arm 里会多出 "
+        "whitelist_domain / include_unknown / filtered_by_scope。不传则行为不变。"
     )
 )
 async def semantic_search(
@@ -269,11 +298,20 @@ async def semantic_search(
         description="最低余弦相似度，默认 0.0（不过滤）；线上三档为 0.45/0.52/0.60",
     ),
     with_diagnostics: bool = Field(default=True, description="是否返回 arms 与 vector_arm 摘要"),
+    project_domain: str | None = Field(
+        default=None,
+        description="按项目域过滤：只留 general、unknown（见 include_unknown）与域匹配的 project 实体",
+    ),
+    include_unknown: bool = Field(
+        default=True,
+        description="传了 project_domain 时是否保留 scope=unknown 的实体（general 始终保留）",
+    ),
 ) -> list[dict]:
     """MCP 工具入口 —— 纯向量语义检索。"""
     try:
         return await mem.semantic_search(
-            query, top_k=top_k, min_cosine=min_cosine, with_diagnostics=with_diagnostics
+            query, top_k=top_k, min_cosine=min_cosine, with_diagnostics=with_diagnostics,
+            project_domain=project_domain, include_unknown=include_unknown,
         )
     except Exception as e:
         return [{"error": f"(无法语义检索: {e})"}]
@@ -296,6 +334,27 @@ async def backfill_embeddings() -> dict:
 
 
 @mcp.tool(
+    name="score_project_domains",
+    description=(
+        "按实体的 match_keywords 给一段文本按受控项目域计分。"
+        "只扫描 scope=project 且 project_domain 非空的活跃实体；同一关键词出现在多个"
+        "项目域时视为歧义、不参与任何域计分。ASCII/标识符按词边界匹配（大小写不敏感），"
+        "中文按子串匹配。返回 {\"counts\": {domain: 命中关键词数}, \"matched\": "
+        "{domain: [命中关键词]}}，counts 与 matched 始终包含全部受控项目域"
+        "（未命中为 0 / []）。索引在进程内按库变更缓存，重复调用不重复扫表。"
+    )
+)
+async def score_project_domains(
+    text: str = Field(description="要判断归属项目域的原始文本"),
+) -> dict:
+    """MCP 工具入口 —— 项目域关键词计分。"""
+    try:
+        return await mem.score_project_domains(text)
+    except Exception as e:
+        return {"error": f"(无法按项目域计分: {e})"}
+
+
+@mcp.tool(
     name="save_to_graph",
     description=(
         "将实体和事实保存到知识图谱。"
@@ -304,6 +363,8 @@ async def backfill_embeddings() -> dict:
         "facts 是事实列表。三者均可选，至少提供一个。"
         "注意向量检索只吃 name + type + summary + keywords："
         "summary 不填时自动取正文首段，正文不会进编码。"
+        "节点还可带 match_keywords / scope / project_domain（项目域匹配与适用范围），"
+        "scope=project 必须同时给受控的 project_domain。"
     )
 )
 async def save_to_graph(
@@ -385,6 +446,9 @@ async def delete_from_graph(
         "更新知识图谱中的已有记忆。支持更新事实内容和实体属性。"
         "target_type='fact' 时 target 填事实的数字 ID，updates 可含 content/type/about_entities；"
         "target_type='entity' 时 target 填实体名称，updates 可含 type/properties/content/relations；"
+        "target_type='entity' 时 updates 还可含 match_keywords（字符串数组，最多 16 个、"
+        "每个 2-48 字）、scope（general/project/unknown）、project_domain（受控项目域，"
+        "仅 scope=project 允许非空）；不传的字段保留旧值；"
         "target_type='entity_importance' 时 target 填实体名称，updates 需含 importance(1-10)；"
         "target_type='entity_pinned' 时 target 填实体名称，updates 需含 pinned(true/false)；"
         "target_type='entity_root' 时 target 填实体名称，updates 需含 is_root(true/false)。"
@@ -393,13 +457,19 @@ async def delete_from_graph(
     )
 )
 async def update_memory(
-    target_type: str = Field(description="更新类型：fact / entity / entity_importance / entity_pinned"),
+    target_type: str = Field(
+        description=(
+            "更新类型：fact / entity / entity_importance / entity_pinned / "
+            "entity_root / entity_stale_check"
+        )
+    ),
     target: str = Field(description="目标标识：事实填数字ID，实体填名称"),
     updates: dict = Field(
         default_factory=dict,
         description=(
             "更新字段字典（按 target_type 不同含义不同）。"
-            "target_type=entity 时可用 content/summary/keywords/type/relations/properties/name，"
+            "target_type=entity 时可用 content/summary/keywords/match_keywords/scope/"
+            "project_domain/type/relations/properties/name，"
             "另有支持部分修改的字段。"
             "（1）properties 按给定键合并，其余键保留；删键用 remove_property_keys；"
             "整体覆盖用 replace_properties，与 properties 不可同用。"
@@ -408,6 +478,9 @@ async def update_memory(
             "（3）content 整体覆盖；只改其中一段用 content_replace={old, new}，"
             "精确子串必须唯一命中，未命中或命中多处都报错且不改动。"
             "summary 与 keywords 是向量检索口径，改了会触发该实体向量重算。"
+            "match_keywords 只给 score_project_domains 用，不进向量指纹；"
+            "scope=project 必须有受控 project_domain，general/unknown 时 project_domain 必须为空；"
+            "不传（或传 null）的字段保留旧值。"
         ),
     ),
 ) -> str:
@@ -503,6 +576,7 @@ async def graph_health_check(
         "批量读取实体完整字段（含 content 与时间戳）。传入名字数组，一次拿回全部内容，"
         "替代逐条 get_entity：判断 641 个实体是否过时不必再调几百次。"
         "返回 found 与 missing 两份，缺失的名字明确列出。"
+        "每条实体含 match_keywords/scope/project_domain 字段。"
     )
 )
 async def get_entities(

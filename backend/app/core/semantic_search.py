@@ -54,17 +54,61 @@ async def _load_meta(names: list[str]) -> dict[str, dict]:
     return {r["name"]: dict(r) for r in await cur.fetchall()}
 
 
+async def _load_scopes(names: list[str]) -> dict[str, tuple[str, str | None]]:
+    """取候选实体的 scope 与 project_domain，供按项目域过滤（截断前）。"""
+    if not names:
+        return {}
+    db = await _connect()
+    out: dict[str, tuple[str, str | None]] = {}
+    chunk = 500
+    for start in range(0, len(names), chunk):
+        part = names[start:start + chunk]
+        placeholders = ",".join("?" for _ in part)
+        cur = await db.execute(
+            f"SELECT name, scope, project_domain FROM entities "
+            f"WHERE deprecated_at IS NULL AND name IN ({placeholders})",
+            tuple(part),
+        )
+        for r in await cur.fetchall():
+            out[r["name"]] = (r["scope"] or "unknown", r["project_domain"])
+    return out
+
+
+def _scope_allowed(
+    scope: str | None,
+    domain: str | None,
+    whitelist_domain: str,
+    include_unknown: bool,
+) -> bool:
+    """项目域过滤口径：general 恒保留；unknown 看 include_unknown；
+    project 只在 project_domain 与请求域一致时保留；其余取值一律不保留。"""
+    scope = scope or "unknown"
+    if scope == "general":
+        return True
+    if scope == "unknown":
+        return bool(include_unknown)
+    if scope == "project":
+        return (domain or "").strip().lower() == whitelist_domain
+    return False
+
+
 async def semantic_search(
     query: str,
     top_k: int = 10,
     min_cosine: float = 0.0,
     with_diagnostics: bool = True,
+    project_domain: str | None = None,
+    include_unknown: bool = True,
 ) -> list[dict]:
     """语义检索：原始文本 → 全库余弦降序。
 
     query 不做任何预处理，直接进模型（模型自带 tokenizer）。
     min_cosine 默认 0.0 表示不过滤；线上三档为 0.45 / 0.52 / 0.60，
     需要复现线上行为时显式传入。
+
+    project_domain 给出时只保留 general、include_unknown=True 时的 unknown、
+    以及 project_domain 匹配的 project 实体；过滤在 top_k 截断之前完成。
+    不传时行为与改动前完全一致。
 
     模型不可用时返回 [{"error": ..., "model_available": False}]，不返回空数组：
     空数组会被调用方误读成「确实没有相关记忆」，那正是要避免的静默降级。
@@ -108,6 +152,28 @@ async def semantic_search(
                 hits.append((name, float(sim)))
         hits.sort(key=lambda item: item[1], reverse=True)
 
+    # 过了余弦阈值的条数（过滤 scope 之前），filtered_out 仍只统计阈值挡掉的
+    threshold_passed = len(hits)
+
+    # 项目域过滤必须在 top_k 截断之前：否则排在前面的其它域实体把名额占掉，
+    # 本该命中当前域的条目会被截掉。不传 project_domain 时不做任何额外查询。
+    whitelist_domain: str | None = None
+    filtered_by_scope = 0
+    if project_domain is not None and project_domain.strip():
+        whitelist_domain = project_domain.strip().lower()
+        scopes = await _load_scopes([n for n, _s in hits])
+        kept_hits: list[tuple[str, float]] = []
+        for name, sim in hits:
+            if name not in scopes:
+                # 取域信息时实体已被并发软删除，后面取元信息也会跳过它
+                continue
+            scope, domain = scopes[name]
+            if _scope_allowed(scope, domain, whitelist_domain, include_unknown):
+                kept_hits.append((name, sim))
+            else:
+                filtered_by_scope += 1
+        hits = kept_hits
+
     top = hits[: max(top_k, 0)]
     meta = await _load_meta([n for n, _s in top])
 
@@ -132,16 +198,21 @@ async def semantic_search(
         results.append(entry)
 
     if with_diagnostics and results:
-        results[0]["vector_arm"] = {
+        vector_arm: dict = {
             "model": emb.MODEL_NAME,
             "dim": emb.EMBEDDING_DIM,
             "scored": scored,
             "refreshed": cached["healed"],
             "refresh_needed": cached["refresh_needed"],
             "refresh_failed": failed,
-            "filtered_out": scored - len(hits),
+            "filtered_out": scored - threshold_passed,
             "min_cosine": min_cosine,
             "model_available": True,
             "last_error": None,
         }
+        if whitelist_domain is not None:
+            vector_arm["whitelist_domain"] = whitelist_domain
+            vector_arm["include_unknown"] = bool(include_unknown)
+            vector_arm["filtered_by_scope"] = filtered_by_scope
+        results[0]["vector_arm"] = vector_arm
     return results
