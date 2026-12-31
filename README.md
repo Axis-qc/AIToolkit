@@ -169,29 +169,29 @@ AIToolkit/
 
 ### `entities` — 实体主表
 
-| 列名 | 类型 | 说明 |
-|------|------|------|
-| `id` | INTEGER PK | 自增主键 |
-| `name` | TEXT UNIQUE | 实体名称（唯一标识） |
-| `type` | TEXT NOT NULL | 实体类型，如 `User` / `AI` / `Project` |
-| `content` | TEXT | 实体描述/备注 |
-| `summary` | TEXT | 向量检索摘要（800 字内，结论先行） |
-| `keywords` | TEXT | JSON 数组，检索用的别名与口语说法 |
-| `relations` | TEXT | JSON 数组，关系声明 `[{"id": 目标实体 id, "rel": "关系类型"}]` |
-| `properties` | TEXT | JSON 对象，自定义属性 |
-| `importance` | INTEGER | 重要度 1–10 |
-| `pinned` | INTEGER | 是否固定注入 |
-| `is_root` | INTEGER | 根节点标记 |
-| `stale_check` | INTEGER | 是否参与过时检查，默认 1 |
-| `match_keywords` | TEXT NOT NULL DEFAULT '[]' | JSON 字符串数组，项目域匹配关键词（最多 16 个） |
-| `scope` | TEXT NOT NULL DEFAULT 'unknown' | 适用范围：`general` / `project` / `unknown` |
-| `project_domain` | TEXT | `scope=project` 时的受控项目域，否则 NULL |
-| `created_at` / `updated_at` | TEXT | 创建 / 最后更新时间 |
-| `deprecated_at` | TEXT | 软删除时间，NULL=有效 |
-| `stale_marked_at` / `verified_until` | TEXT | 过时标注时间与核实有效期 |
-| `embedding` | TEXT | 实体向量（由嵌入系统维护） |
+字段作用、限制与 MCP 写入方式统一见[实体字段说明](#实体字段说明)，表内只列存储类型。
 
-`match_keywords`、`scope`、`project_domain` 不参与向量指纹，修改它们不会触发向量重算。
+| 列名 | 类型 |
+|------|------|
+| `id` | INTEGER PK |
+| `name` | TEXT UNIQUE |
+| `type` | TEXT NOT NULL |
+| `content` | TEXT |
+| `summary` | TEXT |
+| `keywords` | TEXT |
+| `relations` | TEXT |
+| `properties` | TEXT |
+| `importance` | INTEGER |
+| `pinned` | INTEGER |
+| `is_root` | INTEGER |
+| `stale_check` | INTEGER |
+| `match_keywords` | TEXT NOT NULL DEFAULT '[]' |
+| `scope` | TEXT NOT NULL DEFAULT 'unknown' |
+| `project_domain` | TEXT |
+| `created_at` / `updated_at` | TEXT |
+| `deprecated_at` | TEXT |
+| `stale_marked_at` / `verified_until` | TEXT |
+| `embedding` | TEXT |
 
 ### `relation_index` — 关系索引（由 `entities.relations` 自动派生）
 
@@ -256,9 +256,39 @@ AIToolkit/
 | `rollback_entity` | 回滚实体到历史版本 |
 | `backfill_embeddings` | 回填或刷新实体向量 |
 
+### 实体字段说明
+
+实体共 21 个字段。下表汇总每个字段的作用、限制与写入方式；「进检索编码」指是否参与 `semantic_search` 的向量文本。
+
+| 字段 | 作用与限制 | 进检索编码 | MCP 写入 |
+|------|------------|------------|----------|
+| `id` | 自增主键，关系内部按 id 指向目标实体；改名不换 id | 否 | 系统生成 |
+| `name` | 唯一标识，`get_entity` 与关系按它定位；软删除的实体仍占用名称 | 是（重复 2 次加权） | `save_to_graph` 按名新增或更新；`update_memory` 传 `name` 改名 |
+| `type` | 实体类型，如 `User` / `Project` / `AI` | 是（附一次，弱信号） | 可写 |
+| `content` | 正文，长度不限，仅作命中后的阅读原料 | 否；`summary` 为空时取前 400 字兜底 | 可写（`save_to_graph` 必填；`update_memory` 整体覆盖或 `content_replace`） |
+| `summary` | 检索摘要，开头写结论；只取前 800 字，超出部分不参与编码且不报错；新实体不传时自动取正文首段，已有实体不传保留原摘要 | 是（主料，最多 800 字） | 可写 |
+| `keywords` | 检索别名与口语说法，只写正文里没有的说法；最多 8 个、每个 24 字内 | 是 | 可写 |
+| `relations` | 关系声明，入参 `[{name, rel}]`，库内存 `{id, rel}`；传空数组清空 | 是（目标名与关系类型） | 可写（`save_to_graph`；`update_memory` 全量替换，增删用 `add_relations` / `remove_relations`） |
+| `properties` | 自定义附加属性（JSON 对象） | 否 | 可写（`save_to_graph`；`update_memory` 按键合并，删键用 `remove_property_keys`，整体覆盖用 `replace_properties`） |
+| `importance` | 重要度 1–10；不参与语义检索排序，用于固定注入排序与前端视觉；写入不传时每次 +1 | 否 | 可写（`save_to_graph` 节点或顶层；`update_memory` 用 `entity_importance`） |
+| `pinned` | 固定记忆标记，`true` 的实体进入 DSH 插件的固定注入通道；不参与语义检索排序 | 否 | 可写（`save_to_graph` 顶层；`update_memory` 用 `entity_pinned`） |
+| `is_root` | 根节点标记，`/api/graph/roots` 据此列出 | 否 | 可写（`save_to_graph` 节点或顶层；`update_memory` 用 `entity_root`） |
+| `stale_check` | 是否参与过时检查，默认 true；置 false 的实体永不标注过时 | 否 | 可写（`save_to_graph` 节点；`update_memory` 用 `entity_stale_check`） |
+| `match_keywords` | 项目域计分（`score_project_domains`）的匹配词；默认最多 16 个、每个 2–48 字 | 否 | 可写（`save_to_graph`、`update_memory`；空数组清空） |
+| `scope` | 适用范围：`general` / `project` / `unknown`（默认 `unknown`）；决定按 `project_domain` 过滤时是否保留该实体 | 否 | 可写 |
+| `project_domain` | 受控项目域，只在 `scope=project` 时非空；列表由 `.env` 的 `PROJECT_DOMAINS` 配置 | 否 | 可写 |
+| `created_at` | 创建时间 | 否 | 系统维护 |
+| `updated_at` | 最后修改时间 | 否 | 系统维护 |
+| `deprecated_at` | 软删除时间，NULL 表示有效；超过保留窗口后物理清理 | 否 | 系统维护（`delete_from_graph` 软删、`restore_memory` 恢复） |
+| `stale_marked_at` | 过时标注时间 | 否 | 系统维护（`mark_verified`、`batch_update_memory` 写入或清除） |
+| `verified_until` | 核实有效期，过时判定优先按它 | 否 | 系统维护（同上） |
+| `embedding` | 实体向量与内容指纹（1024 维 JSON） | 向量本身 | 系统维护（不能直接写；`backfill_embeddings` 回填刷新） |
+
+向量指纹只覆盖 `name`、`type`、`summary`（为空时是兜底取用的 `content` 前 400 字）、`keywords`、`relations`，改写这些字段会在下次检索时按需重算该实体的向量。其余字段不参与编码，改了不会重算，也不影响检索排序；`content` 在 `summary` 非空时不进编码，改正文只改命中后的阅读内容。
+
 ### `get_entity` / `get_entities`
 
-- `get_entity(name)`：返回 `name`、`type`、`content`、`summary`、`keywords`、`relations`、`match_keywords`、`scope`、`project_domain`、`properties`、`importance`、`pinned`、`is_root`、`stale_check`、`created_at`、`updated_at`、`deprecated_at`、`stale`（达到过时阈值才有）。
+- `get_entity(name)`：返回实体的全部字段（见[实体字段说明](#实体字段说明)），另带 `stale`（达到过时阈值才有）。
 - `get_entities(names)`：返回 `found` 与 `missing` 两份名单，每条命中含完整字段。
 
 ### `semantic_search`
@@ -301,7 +331,7 @@ AIToolkit/
 | `pinned` | bool | 是否固定注入 |
 | `is_root` | bool | 是否设为根节点 |
 
-`GraphNode` 字段：`name`、`type`、`content`（必填），可选 `summary`、`keywords`、`match_keywords`、`scope`、`project_domain`、`relations`、`properties`、`importance`、`is_root`、`stale_check`。不传或传 `None` 的字段保留旧值；`match_keywords` 传空数组清空。`scope=project` 必须同时给受控的 `project_domain`，`general`/`unknown` 时 `project_domain` 必须为空。
+`GraphNode` 的字段含义、限制与写入方式见[实体字段说明](#实体字段说明)，其中 `name`、`type`、`content` 必填。不传或传 `None` 的字段保留旧值；`match_keywords` 传空数组清空。`scope=project` 必须同时给受控的 `project_domain`，`general`/`unknown` 时 `project_domain` 必须为空。
 
 ### `update_memory`
 
@@ -314,7 +344,7 @@ AIToolkit/
 | `entity_root` | 实体名称 | `is_root`（true/false） |
 | `entity_stale_check` | 实体名称 | `stale_check`（true/false） |
 
-`target_type=entity` 时还支持部分修改：`properties` 按键合并、`remove_property_keys` 删键、`replace_properties` 整体覆盖；`relations` 全量替换、`add_relations` / `remove_relations` 增删；`content_replace={old, new}` 只改正文中唯一命中的一段。`match_keywords` 不进向量指纹，`summary` / `keywords` 改动会触发该实体向量重算。
+`target_type=entity` 时还支持部分修改：`properties` 按键合并、`remove_property_keys` 删键、`replace_properties` 整体覆盖；`relations` 全量替换、`add_relations` / `remove_relations` 增删；`content_replace={old, new}` 只改正文中唯一命中的一段。字段是否参与检索编码见[实体字段说明](#实体字段说明)。
 
 ### `merge_entities` / `entity_history` / `rollback_entity`
 
