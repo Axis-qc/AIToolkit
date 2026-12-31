@@ -2,6 +2,12 @@
 
 本地运行的知识图谱记忆工具，包含 FastAPI + SQLite 后端、MCP 接口、Vue 3 可视化前端与 DeepSeek Harness（DSH）记忆检索插件。
 
+## 接入前先看
+
+- 在 DSH 中使用：仓库自带完整插件，按「快速开始 → 在 DSH 中启用记忆检索插件」安装即可，不需要自己写接入代码。
+- 在其他客户端中使用：通过 MCP 连接 `http://127.0.0.1:18000/mcp-http`，需要自行编写接入，但请先读[插件说明](integrations/dsh-memory-search/README.md)与源码，沿用它的检索、注入和去重逻辑。
+- 自行实现接入时不要同步等待检索结果，会阻塞对话；检索时机、注入条数和阈值直接参考插件，效果才接近内置插件。
+
 ## 特性
 
 - **知识图谱记忆系统**：SQLite 持久化实体、关系与事实，通过 MCP（Streamable HTTP / SSE）暴露给 DSH 等 AI 客户端，并提供 REST API。
